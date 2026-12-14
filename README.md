@@ -1,7 +1,7 @@
 # AttachLink 2.0 —— 审计底稿附件链接加载项
 
 [![Pre-release AttachLink 2.0.0](https://img.shields.io/badge/AttachLink-2.0.0%20test-217346)](https://github.com/jasonisbrave/attachlink/tree/2.0)
-[![Pre-release Re-Filing 0.8.9](https://img.shields.io/badge/Re--Filing-0.8.9%20%E6%9C%AA%E9%9A%8F%20Release%20%E5%8F%91%E5%B8%83-8A5A00)](https://github.com/YehOlt/Re-Filing)
+[![Pre-release Re-Filing 0.9.1](https://img.shields.io/badge/Re--Filing-0.9.1%20%E6%9C%AA%E9%9A%8F%20Release%20%E5%8F%91%E5%B8%83-8A5A00)](https://github.com/YehOlt/Re-Filing)
 [![License: MIT](https://img.shields.io/badge/License-MIT-217346)](https://github.com/jasonisbrave/attachlink/blob/2.0/LICENSE)
 ![Platform Windows + desktop Excel](https://img.shields.io/badge/Platform-Windows%20%2B%20%E6%A1%8C%E9%9D%A2%E7%89%88%20Excel-0078D6?logo=windows&logoColor=white)
 
@@ -37,7 +37,7 @@ AttachLink 是 Excel 加载项（`.xlam`，走「Excel 加载项」通道，**�
 | 组件 | 当前版本 | 职责 | 状态 |
 |:---|:---|:---|:---|
 | AttachLink | **2.0.0** | 编制端：在 Excel 中插入直指源文件 / 文件夹 / 底稿的超链接，重命名链接显示名，以及把另一份工作簿里单元格的内容引用到底稿（拾取时实时预览） | 2.0 线；只从 2.0 自己的更新通道获取新版本，不提示 1.x 的版本 |
-| Re-Filing | **0.8.9** | 归档端：扫描底稿里的链接，把指向的文件 / 文件夹复制进同级「附件」文件夹，改写为相对地址并留痕 | 0.8.9 由合作者于 2026-12-12 提供，未见对应的正式 Release；独立程序，自带更新检查 |
+| Re-Filing | **0.9.1** | 归档端：扫描底稿里的链接，把指向的文件 / 文件夹复制进同级「附件」文件夹，改写为相对地址并留痕 | 0.9.1 由合作者于 2026-12-14 提供，未见对应的正式 Release；独立程序，自带更新检查 |
 
 环境边界：
 
@@ -157,7 +157,7 @@ AttachLink 是 Excel 加载项（`.xlam`，走「Excel 加载项」通道，**�
 
 两者之间没有共享的数据契约——1.9.x 预研过的 RFjob / auditlog 共写已整体撤除。衔接点只有两样：**普通超链接本身**和同级 **`附件\`** 目录约定。AttachLink 不启动 Re-Filing，也不传任何参数。
 
-权限提醒：在鼎信诺环境里 Excel 以管理员身份运行，而从开始菜单打开的 Re-Filing 是普通权限。按 Re-Filing 0.5.0 的源码推断（随包的 0.8.9 未复核），它面对管理员 Excel 时可能漏判哪些底稿正被占用，随后在改写时撞上文件锁——归档前先把底稿关闭即可避开。**这一点尚未在真实鼎信诺环境实测。**
+权限提醒：在鼎信诺环境里 Excel 以管理员身份运行，而从开始菜单打开的 Re-Filing 是普通权限。按 Re-Filing 0.5.0 的源码推断（随包的 0.9.1 未复核），它面对管理员 Excel 时可能漏判哪些底稿正被占用，随后在改写时撞上文件锁——归档前先把底稿关闭即可避开。**这一点尚未在真实鼎信诺环境实测。**
 
 ---
 ## 安装、升级与卸载
@@ -168,7 +168,7 @@ AttachLink 是 Excel 加载项（`.xlam`，走「Excel 加载项」通道，**�
 |:---|:---|
 | 普通 Excel 中编制 | 「一键安装」；不用鼎信诺或没有管理员权限时选「更多选项 → 仅安装加载项」 |
 | 在鼎信诺以管理员身份拉起的 Excel 中编制 | 必须「一键安装」，同时完成用户级加载项与机器级鼎信诺环境部署 |
-| 要做归档 | 确认安装结果中 Re-Filing 也已安装（随包 **0.8.9**）；仅装 xlam 时需自行取得并安装 Re-Filing，使用时从开始菜单打开 |
+| 要做归档 | 确认安装结果中 Re-Filing 也已安装（随包 **0.9.1**）；仅装 xlam 时需自行取得并安装 Re-Filing，使用时从开始菜单打开 |
 | 只接收归档件并点击普通链接 | 不装加载项也可点击 |
 
 ### 安装器（推荐）
@@ -244,7 +244,7 @@ powershell -ExecutionPolicy Bypass -File build\install-elevated.ps1 -LegacyPower
 1. **1.6～1.7.2 → 2.0**：直接运行 2.0 安装器的「一键安装」，不必先卸载。安装器会把检测到的旧版内容清除后再安装，装完逐项核对并把结论写进安装日志（2026-12-08 真机走查通过；v1.5.1 → 1.7.1 的升级演练也通过）。
 2. **2.0 → 1.7.2 及以后**：直接运行 1.x 安装器的「一键安装」，不必先卸载。走查确认它会清掉 2.0 留下的 Re-Filing 目录与快捷方式。
 3. **回到 v1.7.0 及更早版本**：先用当前版本的「一键卸载」，再运行旧版安装器，这些旧安装器没有安装前检查。2026-12-08 实测，拿 v1.5.1 安装器直接覆盖 1.7.1 后，1.7.1 的看门狗程序文件和进程留在机器上继续运行，形成两代看门狗混存，旧版健康检查还显示一切正常。判断方法：`C:\Program Files\AttachLink\` 下同时有 `AttachLink.Watchdog.exe` 和 `watchdog_launcher.vbs`。已经混存时，重新运行 1.7.2 及以后安装器的「一键安装」，再点「一键卸载」，最后安装旧版。
-4. **从 v1.5.1 及更早版本升到 2.0**：没有实测过，建议先「一键卸载」。注意 v1.5.1 及更早的 `/uninstall-elevated` 参数实际上没有卸载，反而重新部署并写了一份让看门狗不再附着 Excel 的配置；2.0 的「一键安装」遇到这种坏配置会自动清掉。
+4. **从 v1.5.1 及更早版本升到 2.0**：已实测（2026-12-14）——2.0 的「一键安装」可以直接覆盖 1.5.1；2.0 的「一键卸载」也能把 1.5.1 干净卸载（用户级加载项 / OPEN 登记 / 受信任位置、机器级目录 / 计划任务 / HKLM 受信任位置均核验清除）。注意 v1.5.1 及更早的 `/uninstall-elevated` 参数实际上没有卸载，反而重新部署并写了一份让看门狗不再附着 Excel 的配置；2.0 的「一键安装」遇到这种坏配置会自动清掉。
 
 #### 检查更新与一键更新
 
@@ -440,6 +440,7 @@ powershell -ExecutionPolicy Bypass -File scripts\setup.ps1 -Uninstall
 - **2.0 第九轮（2026-12-10，版本号仍 2.0.0）：分区重排与提示压缩**：按用户实测反馈四项——① 「附件链接」组收附件链接、附件（文件夹）链接（原「文件夹引用」）、重命名；「引用」组收底稿引用、拾取单元格、打开源工作簿、插入引用，预览留在其下；「更新」组不动。② 八个按钮的悬停详细说明各压成一句，删除「归档 / Re-Filing」等指路内容；拾取中的提示行整体压短。③ 文件夹引用的插入汇总改为一次会话只弹一次（失败仍每次弹，状态记 `HKCU\…\VB and VBA Program Settings\AttachLink\Hints`）。④ 「打开源工作簿」的浏览窗起始目录确认固定为当前底稿所在目录（原代码已如此，本轮只补注释与文档）。`build\build.ps1` PASS；`test-ribbon` / `test-cellref`（通过 323、跳过 2）/ `test-folder`（含新增第 4 节 4 条）/ `test-crossref-menu` / `test-wps` / `test-compile-probe` 全部 exit 0、`RESULT: PASS`；`dist\AttachLink.xlam` 229823 B、SHA-256 `1BE9F861B5790245304C2DCCCF66D8F2E349AA521D154B54FA78F763242058AB`。未重打安装包、未安装、未真机核宽度。
 - **2.0 第十轮（2026-12-11，版本号仍 2.0.0）：按同事华为机测试记录与真机反馈收口拾取会话**：① 结束拾取 / 写完一批后回到底稿并选中这一批目标格（`ReturnToHostView`）；底稿已关 / 改名 / 受保护选不了时安静跳过，不强行恢复滚动位置。② 只「切到」另一个工作簿不再换源（提示行说明「点它的格子才会换成新源」），真的点了格子（SelectionChange）才换。③ 空闲时在别的工作簿里点「插入引用」不再悄悄把底稿换成当前工作簿：只在提示行说明「上次的底稿是…；当前不在底稿里」，显式点「拾取单元格」仍可在任意工作簿开新会话。④ 「附件链接」的插入汇总也改为只在第一次成功插入时弹出（失败与「失败 」提醒照弹），与文件夹链接同一口径。`build\build.ps1` exit 0；逐套单独运行、全部 `RESULT: PASS`：`test-cellref`（通过 329、跳过 2，新增 4 条断言）、`test-folder`（新增 2 条静态断言）、`test-ribbon`、`test-compile-probe`。`dist\AttachLink.xlam` 233711 B、SHA-256 `E3C5DE4A1D0517ED57E39954F1118B9A7AD51FCE077C3902890846F38FD5A8B5`（提交时的构建）。随后本机安装与 2.0.0-test 包用的是同源重建件 233730 B、`82DA0AE8DF2ADC530709B7CA72CDA9EF17F10C0EB518982565C287B1A99843B5`——xlam 每次构建不逐字节相同；本机安装、机器级部署、健康检查与打包结果见 WORKLOG #82。未在可见实例上做真机观感走查。
 - **2.0 第十一轮（2026-12-11，版本号仍 2.0.0）：OneDrive 支持说明与「按需文件 / 离线」提示**：① 文档补齐 OneDrive 口径——FAQ 新增 Q25（本地同步文件夹按本地路径支持；按需文件先「始终保留在此设备上」；2.0 插入不复制、无断链修复；网页路径仍拦截），Q13 加交叉引用；README「编制前置条件」同步；开发交接记录判定函数与测试钩子。② 引用入口「先判后开」：`AttachLink_CloudRefusalNote` 在 `Workbooks.Open` **之前**读 `GetFileAttributesW` 的 OFFLINE / RECALL_ON_OPEN / RECALL_ON_DATA_ACCESS 位，命中即拒绝打开并提示「为了避免触发自动下载，这次没有打开它…」（拾取「打开源工作簿」与「底稿引用」两处），不触发透明下载；`AttachLink_CloudHintForPath` 保留为 Open 失败后的兜底说明。测试钩子 `AttachLink_TestSetCloudAttrs`（传 -1 复位）。`build\build.ps1` exit 0；逐套单独运行、全部 `RESULT: PASS`：`test-cellref`（通过 334、跳过 2，4h 断言含「没有打开任何工作簿」）、`test-compile-probe`（三个新过程已登记）、`test-crossref-open`（新增 C9b：云占位目标不被打开、不写链接）。③ 本机重装并重打 2.0.0-test：`scripts\setup.ps1` / `packaging\run-elevated.ps1` exit 0，healthcheck ok=13 warn=0 fail=0，装后 `test-deadmenu` PASS；`dist\AttachLink.xlam` 238549 B、SHA-256 `62B9F9188FECB72123A1153802A9E28ED5B2B786C4DE64728F5DDC7D160DE117`；测试包 `AttachLinkSetup.exe` 26734821 B、SHA-256 `3BD4F34C8837FE1746F62F725F24B4809B0DA239863F3486B651065F427D2F19`。真实 OneDrive 按需文件已实测（本机 `E:\documents\OneDrive\测试专用路径`：脱水后属性 0x501620，判定返回提示；下载后 0x420，返回空串；本地与不存在的文件都返回空串）；拒绝路径也在真实脱水文件上验证：调用「打开源工作簿」返回拒绝说明后，文件属性仍是 0x501620（没有被下载）。　联网时打开会触发透明下载并成功，所以「Open 失败」那条分支仍由 test-cellref 的属性注入覆盖。
+- **2.0.0-test 测试包（2026-12-14 12:17，随 Re-Filing 0.9.1）**：`build\make-exe.ps1 -ReFilingExe shake-hand\v091\Re-Filing_v0.9.1.exe -TestKit` exit 0 → `release\AttachLink-2.0.0-test\AttachLinkSetup.exe` 26968240 B、SHA-256 `504A8BFF5B00D6B12997E5B4E0B6E973A889C8879E9B4A64A835A7800A3D8513`；`/selfcheck` 退出码 0；内嵌 Re-Filing v0.9.1（14867456 B、`93862298…D889F2`）与 `dist\AttachLink.xlam`（238733 B、`D320AF25…A52DF1`）均与独立文件逐字节一致。**安装器兼容性实测（2026-12-14）**：① 先装 v1.5.1 官方安装器（`release\AttachLink-1.5.1\AttachLinkSetup.exe /install-all`，exit 0，版本 1.5.1，机器级为 `watchdog_launcher.vbs`），再跑本包 `/install-all`，exit 0：版本 2.0.0，旧的 `watchdog_launcher.vbs` 已清除，计划任务动作换成 `AttachLink.WatchdogLauncher.exe`，健康检查 13 项全正常；② 再装一次 1.5.1，直接跑本包 `/uninstall`，exit 0：用户级加载项 / OPEN 登记 / 受信任位置、机器级目录 / 计划任务 / HKLM 受信任位置全部核验清除。压缩包 `release\AttachLink-2.0.0-test.zip` 26772288 B、SHA-256 `D4A7B509FBEBB33E1C97E84B577E7B3CAF30372FF35626E29E8A3B352E01FCDA`（4 个条目：安装器、README、Stop-and-Pack.cmd、TEST-README.txt）。
 - **2.0 第十二轮（2026-12-12，版本号仍 2.0.0）：OneDrive 网页路径放开插入、链接写死本地绝对路径**：按用户的四环境矩阵（我在 OneDrive / 复制到桌面 / 同事 OneDrive / 同事复制到桌面）——绝对路径与 `file:///` 四格全通，web 链接在同事侧 CID 不匹配、相对路径复制到桌面断链，因此保留「绝对路径」这一种。`src\AttachLink.bas`：插入附件、插入文件夹引用、底稿引用三个入口及两个 Core 去掉网页路径拦截；三个 FileDialog 在网页路径底稿下不再用 `https://...` 当起始目录；`NormalizeAttachmentLinks` 对网页路径底稿直接跳过（保持绝对地址）；文件夹引用的「源在附件夹内」检查只在本地底稿启用。引用单元格入口不变。`scripts\test-progress.ps1` 的「InsertCrossRefCoreInner 仍接线」断言改为「不再经过闸 + 仍写绝对地址」。`build\build.ps1` exit 0；`dist\AttachLink.xlam` 238733 B、SHA-256 `D320AF25EE04232C181F01C1851D5D2D335E4A093DFEC05C8ACDCDABC2A52DF1`；`test-progress` / `test-folder` / `test-crossref-open`（104 项）/ `test-compile-probe` 全部 `RESULT: PASS`。本机 `scripts\setup.ps1 -NonInteractive` 与 `packaging\run-elevated.ps1` 均 exit 0，两处 xlam 与 dist 一致；`scripts\healthcheck.ps1` ok=13 warn=0 fail=0；装后 `test-deadmenu` PASS。随包换成 Re-Filing 0.8.9（`shake-hand\08v9\Re-Filing_v0.8.9.exe` 16467471 B、SHA-256 `9BC02A9772B610DF0095B00EE8624B7A3DBE11080A95F7D9042745E2BA2E2861`；0.8.9 已实测能把 `C:\Users\404\OneDrive\...` 归一为 `%OneDrive%`，绝对路径链接在 OneDrive 原位与桌面副本两次都归集成功）。`build\make-exe.ps1 -ReFilingExe shake-hand\08v9\Re-Filing_v0.8.9.exe -TestKit` exit 0：`release\AttachLink-2.0.0-test\AttachLinkSetup.exe` 28477956 B、SHA-256 `2059F553A957445E24CCA2536D297041028169C8DBDF3DFC999F6F43827E488A`，`/selfcheck` 退出码 0；内嵌 Re-Filing 与 xlam 均与独立文件逐字节一致。**未验证**：本机没有真实 SharePoint 网页路径底稿，`wb.Path = https://...` 的插入与保存流程只过了编译与静态断言，需用户实测。
 - **2.0.0-test 测试包（2026-12-10 18:42）**：`build\make-exe.ps1 -ReFilingExe shake-hand\v7\Re-Filing_v0.8.1.exe -TestKit` exit 0 → `release\AttachLink-2.0.0-test\`（`AttachLinkSetup.exe` 26726346 B、SHA-256 `CB5BA3695E2665FEA6F7DE4F38127A3281DA76A74E7913BE22085A770EFAD193`，随包 Re-Filing v0.8.1，含测试记录工具）。载荷核对：暂存 `%TEMP%\AttachLink_exe_payload\dist\AttachLink.xlam` 229823 B / `1BE9F861…58AB` 与本轮 dist 一致，`VERSION.txt` = 2.0.0，`refiling\Re-Filing_v0.8.1.exe` `865190CE…F3F65`；`AttachLinkSetup.exe /selfcheck` exit 0；包内 TEST-README.txt 与源文件逐字节一致（已按新分区名、一次性弹窗、浏览窗起始目录更新），README.md 是打包时的版本（不含本条与下面哈希表这一行）。未安装本机、未做安装器单测复跑。
 - **安装器（1.9.3 时期）**：`build\make-exe.ps1 -TestKit -ReFilingExe shake-hand\v4\Re-Filing_v0.5.0.exe` exit 0，`AttachLinkSetup.exe /selfcheck` exit 0；安装器单测 `packaging\test_setup_actions.py` 145 项、`test_setup_update.py` 163 项 PASS。
@@ -450,6 +451,7 @@ powershell -ExecutionPolicy Bypass -File scripts\setup.ps1 -Uninstall
 
 | 产物 | 路径 | SHA-256 |
 |:---|:---|:---|
+| AttachLinkSetup.exe（2.0.0-test，2026-12-14 12:17 测试包，随 Re-Filing 0.9.1） | `release\AttachLink-2.0.0-test\AttachLinkSetup.exe` | `504A8BFF5B00D6B12997E5B4E0B6E973A889C8879E9B4A64A835A7800A3D8513` |
 | AttachLinkSetup.exe（2.0.0-test，2026-12-12 15:54 测试包，随 Re-Filing 0.8.9） | `release\AttachLink-2.0.0-test\AttachLinkSetup.exe` | `2059F553A957445E24CCA2536D297041028169C8DBDF3DFC999F6F43827E488A` |
 | AttachLinkSetup.exe（2.0.0-test，2026-12-11 14:39 测试包，随 Re-Filing 0.8.1） | `release\AttachLink-2.0.0-test\AttachLinkSetup.exe` | `3BD4F34C8837FE1746F62F725F24B4809B0DA239863F3486B651065F427D2F19` |
 | AttachLinkSetup.exe（2.0.0-test，2026-12-11 14:00 测试包，随 Re-Filing 0.8.1） | `release\AttachLink-2.0.0-test\AttachLinkSetup.exe` | `B981B5C0B53D920AD0DA53649C829167DAAD7B0F172261635F218185CB50DA5B` |
@@ -464,6 +466,7 @@ powershell -ExecutionPolicy Bypass -File scripts\setup.ps1 -Uninstall
 | AttachLink 2.0.0（2026-12-08 第一次构建） | `dist\AttachLink.xlam`（已被第二次构建覆盖） | `92C5901178E500327727432B0B5F6AF7FDA4C5E5237EB77B6B06E728BEFFDCB4` |
 | AttachLink 1.10.0（2026-12-07 构建） | `dist\AttachLink.xlam`（已被 2.0.0 覆盖） | `F24498D1F96EC3C983EC295FF21362E028E333D588404EF608DD3F71D6F00A4E` |
 | AttachLink 1.9.3（2026-12-04 第五轮构建） | `dist\AttachLink.xlam`（已被 1.10.0 覆盖） | `8264810A83CC0BA82DB157CD692C749B80CF277C8E7E3AC882D5F19376048A2A` |
+| Re-Filing 0.9.1 可执行文件（随 2.0.0-test 包） | `shake-hand\v091\Re-Filing_v0.9.1.exe` | `93862298E45B338FE341582E4E1C20513E603AD9EE4054D18B4CFD7457D889F2` |
 | Re-Filing 0.8.9 可执行文件（随 2.0.0-test 包） | `shake-hand\08v9\Re-Filing_v0.8.9.exe` | `9BC02A9772B610DF0095B00EE8624B7A3DBE11080A95F7D9042745E2BA2E2861` |
 | Re-Filing 0.8.1 可执行文件（随 2.0.0 包） | `shake-hand\v7\Re-Filing_v0.8.1.exe` | `865190CE1DA09C79871DC788B2B903296BCB315469DB80B73C3675DA4B2F3F65` |
 | Re-Filing 0.7.1 可执行文件（随 2.0.0-test 包） | `shake-hand\v6\Re-Filing_v0.7.1.exe` | `304F0A3E4144D3EEACF55E5D855E064C13FE286B4AE8A4880C779719973FFCAF` |
@@ -479,7 +482,7 @@ powershell -ExecutionPolicy Bypass -File scripts\setup.ps1 -Uninstall
 
 - [WORKLOG.md](WORKLOG.md)：逐批实现、根因、验证与未覆盖项；本轮为 `#77`。
 - [开发交接.md](开发交接.md)：技术实现与后续任务（主体是 1.x 时期的内容，尚未按 2.0 更新；「发布 SOP」里补了 2.0 线的差别）。
-- [Re-Filing 背景说明](shake-hand/v3/README.md)：可了解工具定位与界面背景；本地留存的配套源码为 `shake-hand\v4\Re-Filing(3).py`（0.5.0）与 `shake-hand\v5\Re-Filing(4).py`（0.5.2）、`Re-Filing(5).py`（0.6.0）；当前随包的是 v0.8.9 可执行文件（`shake-hand\08v9\`，只有 exe）。
+- [Re-Filing 背景说明](shake-hand/v3/README.md)：可了解工具定位与界面背景；本地留存的配套源码为 `shake-hand\v4\Re-Filing(3).py`（0.5.0）与 `shake-hand\v5\Re-Filing(4).py`（0.5.2）、`Re-Filing(5).py`（0.6.0）；当前随包的是 v0.9.1 可执行文件（`shake-hand\v091\`，只有 exe）。
 - `shake-hand\v3\` 下的「归档中介契约 v1」及 0.4.3 相关文档属于 1.9.x 契约路线的历史资料，1.9.3 已不再实现。
 
 ### 关键目录
@@ -515,7 +518,7 @@ powershell -ExecutionPolicy Bypass -File scripts\setup.ps1 -Uninstall
 ├── shake-hand/                        # 合作者交来的 Re-Filing 各版本（v1 … v7）
 │   ├── v4/Re-Filing(3).py             # Re-Filing 0.5.0 源码（合作者提供）
 │   ├── v6/Re-Filing_v0.7.1.exe        # 随 2.0.0-test 包的旧版
-│   └── 08v9/Re-Filing_v0.8.9.exe      # 当前随包的 Re-Filing；是否入库由 .gitignore 决定
+│   └── v091/Re-Filing_v0.9.1.exe      # 当前随包的 Re-Filing；是否入库由 .gitignore 决定
 ├── dist/                              # xlam 与看门狗构建产物
 └── README.md / WORKLOG.md / 开发交接.md
 ```
@@ -528,7 +531,7 @@ powershell -ExecutionPolicy Bypass -File build\build.ps1
 
 # 明确指定本轮 RF，避免从历史目录误选其它版本；-TestKit 产出测试包（release\AttachLink-<版本>-test\）
 powershell -ExecutionPolicy Bypass -File build\make-exe.ps1 `
-  -ReFilingExe "shake-hand\08v9\Re-Filing_v0.8.9.exe" -TestKit
+  -ReFilingExe "shake-hand\v091\Re-Filing_v0.9.1.exe" -TestKit
 
 # 回归（每套独立运行，末行 RESULT: PASS / FAIL）
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts\test-compile-probe.ps1

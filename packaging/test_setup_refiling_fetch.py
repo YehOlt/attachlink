@@ -1,7 +1,9 @@
 # setup_refiling_fetch.py 无头单测：清单校验、地址闸、下载与位置记录；下载走本地回环 HTTP，不联网
 # 用法：python packaging\test_setup_refiling_fetch.py   期望末行 RESULT: PASS
+import base64
 import hashlib
 import http.server
+import json
 import importlib.util
 import os
 import tempfile
@@ -52,10 +54,15 @@ expect_error(lambda: rf.validate_manifest(dict(GOOD, url="https://github.com/Yeh
              "manifest", "validate_manifest：url 是 Release 页而非资产 → manifest")
 
 # ---------------- 地址闸 ----------------
-check(rf._request_allowed(rf.RF_MANIFEST_URL, False), "地址闸：直连清单放行")
-check(rf._request_allowed(rf.MIRROR_PREFIXES[0] + rf.RF_MANIFEST_URL, False), "地址闸：镜像 + 清单放行")
-check(rf._request_allowed(rf.MIRROR_PREFIXES[0] + REAL_URL, False), "地址闸：镜像 + 资产放行")
-check(not rf._request_allowed(rf.MIRROR_PREFIXES[0] + "https://evil.example/x.exe", False),
+check(rf._request_allowed(rf.RF_MANIFEST_URL, False), "地址闸：raw 清单放行")
+check(rf._request_allowed(rf.RF_MANIFEST_API_URL, False), "地址闸：api 清单放行")
+check(not rf._request_allowed(rf.RF_MANIFEST_API_URL.replace("ref=main", "ref=dev"), False),
+      "地址闸：api 清单分支不对 → 拒绝")
+check(not rf._request_allowed("https://api.github.com/repos/other/repo/contents/update.json?ref=main", False),
+      "地址闸：别的仓库 api 清单 → 拒绝")
+check(rf._request_allowed(rf.RF_MIRRORS[0] + rf.RF_MANIFEST_URL, False), "地址闸：镜像 + 清单放行")
+check(rf._request_allowed(rf.RF_MIRRORS[0] + REAL_URL, False), "地址闸：镜像 + 资产放行")
+check(not rf._request_allowed(rf.RF_MIRRORS[0] + "https://evil.example/x.exe", False),
       "地址闸：镜像代理其它地址 → 拒绝")
 check(not rf._request_allowed("https://raw.githubusercontent.com/other/repo/main/update.json", False),
       "地址闸：别的仓库清单 → 拒绝")
@@ -66,6 +73,22 @@ check(rf._final_allowed("https://release-assets.githubusercontent.com/x", REAL_U
       "最终地址闸：资产重定向主机放行")
 check(not rf._final_allowed("https://release-assets.githubusercontent.com/x", rf.RF_MANIFEST_URL, False),
       "最终地址闸：请求目标是清单时，资产主机不放行")
+
+# ---------------- 清单解析 / 通道报错 ----------------
+inner = json.dumps(GOOD).encode("utf-8")
+wrapped = json.dumps({"content": base64.b64encode(inner).decode()}).encode("utf-8")
+check(rf._parse_manifest(wrapped, True)["version"] == "0.9.1", "清单解析：api base64 外壳 → 清单正文")
+check(rf._parse_manifest(inner, False)["version"] == "0.9.1", "清单解析：raw 直出清单")
+expect_error(lambda: rf._parse_manifest(b'{"name": "update.json"}', True), "manifest",
+             "清单解析：api 返回里没有 content → manifest")
+
+report = rf._channel_report([("https://gh-proxy.com/https://x/a", "HTTP 502"), ("https://a.b/c", "超时")],
+                            "已试 2 条通道：")
+check(report.splitlines() == ["已试 2 条通道：", "1. gh-proxy.com：HTTP 502", "2. a.b：超时"],
+      "报错：逐条列出通道与原因")
+check(rf._is_tls_error("SSL: CERTIFICATE_VERIFY_FAILED") and not rf._is_tls_error("HTTP 404"),
+      "报错：证书类失败识别（单列，不当成可重试）")
+check((rf.RF_TIMEOUT, rf.RF_DOWNLOAD_TIMEOUT) == (8, 30), "超时：清单 8 s、下载 30 s（与 Re-Filing 一致）")
 
 # ---------------- 下载（本地回环 HTTP） ----------------
 class Handler(http.server.SimpleHTTPRequestHandler):
@@ -121,6 +144,22 @@ try:
     expect_error(lambda: rf.fetch_manifest(timeout=3, allow_loopback_http=True,
                                            manifest_url=f"http://127.0.0.1:{port}/update.json"),
                  "network", "fetch_manifest：404 → network")
+
+    # 多通道全部 404：报错要逐条列出，不能只留最后一条
+    saved_urls, saved_mirrors = rf.RF_MANIFEST_URLS, rf.RF_MIRRORS
+    try:
+        rf.RF_MANIFEST_URLS = (f"http://127.0.0.1:{port}/a.json", f"http://127.0.0.1:{port}/b.json")
+        rf.RF_MIRRORS = ()
+        try:
+            rf.fetch_manifest(timeout=3, allow_loopback_http=True)
+        except rf.RFFetchError as e:
+            check(e.code == "network" and e.message.splitlines()[0] == "已试 2 条通道，都没取到清单："
+                  and "1. 127.0.0.1：HTTP 404" in e.message and "2. 127.0.0.1：HTTP 404" in e.message,
+                  f"fetch_manifest：两条通道都失败 → 逐条列出（实际 {e.message!r}）")
+        else:
+            check(False, "fetch_manifest：两条通道都失败 → 应抛错")
+    finally:
+        rf.RF_MANIFEST_URLS, rf.RF_MIRRORS = saved_urls, saved_mirrors
 finally:
     server.shutdown()
 

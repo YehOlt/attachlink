@@ -1,19 +1,25 @@
 # -*- coding: utf-8 -*-
 """Re-Filing 最新版的清单获取、下载与位置记录（独立于 setup_update 的更新线路）。"""
+import base64
 import hashlib
 import json
 import os
 import re
-import time
 import urllib.error
 import urllib.parse
 import urllib.request
 
-from setup_update import MIRROR_PREFIXES, parse_version
+from setup_update import parse_version
 
 RF_REPO = "YehOlt/Re-Filing"
-RF_MANIFEST_PATH = f"/{RF_REPO}/main/update.json"
+RF_BRANCH = "main"
+RF_MANIFEST_PATH = f"/{RF_REPO}/{RF_BRANCH}/update.json"
 RF_MANIFEST_URL = "https://raw.githubusercontent.com" + RF_MANIFEST_PATH
+# api.github.com 的 contents 接口在国内最稳（raw 常被 RST），内容以 base64 放在 content 字段
+RF_MANIFEST_API_URL = (f"https://api.github.com/repos/{RF_REPO}/contents/update.json"
+                       f"?ref={RF_BRANCH}")
+RF_MANIFEST_API_PATH = f"/repos/{RF_REPO}/contents/update.json"
+RF_API_HOST = "api.github.com"
 RF_ASSET_HOST = "github.com"
 RF_ASSET_PATH_PREFIX = f"/{RF_REPO}/releases/download/"
 # GitHub 把 Release 资产 302 到这些主机；只有请求目标确实是本仓库资产时才认
@@ -23,7 +29,16 @@ RF_ASSET_REDIRECT_HOSTS = {
     "github-releases.githubusercontent.com",
 }
 RF_RAW_HOST = "raw.githubusercontent.com"
-RF_TIMEOUT = 8                    # 单次请求（秒）
+# 清单通道：api → raw → 代理拼 raw，与 Re-Filing 自己的候选顺序一致
+RF_MANIFEST_URLS = (RF_MANIFEST_API_URL, RF_MANIFEST_URL)
+# 代理通道单独列一份，不跟随 setup_update 的镜像表：两边的可达性各自变化，
+# 合表会让一边的镜像停用波及另一边。顺序按实测快慢排；谁活谁死一直在翻，
+# ghfast.top 2026-12-14 实测可用（Re-Filing 里旧的注释判它连不上，已过时），
+# ghproxy.net 慢但能回字节，放最后。
+RF_MIRRORS = ("https://gh-proxy.com/", "https://ghfast.top/", "https://ghproxy.net/")
+RF_TIMEOUT = 8                    # 清单等单个请求（秒）
+RF_DOWNLOAD_TIMEOUT = 30          # 下载：慢通道（如 ghproxy.net 约 10 s 才回头）也得给它跑完
+RF_MANIFEST_MAX = 64 * 1024       # 清单上限；api 的 base64 外壳再放宽一倍
 RF_MAX_EXE = 64 * 1024 * 1024     # 单文件上限：当前正式版约 14 MB，留足余量
 _RECORD_NAME = "refiling.json"
 _LOOPBACK_HOSTS = {"127.0.0.1", "localhost"}
@@ -50,18 +65,21 @@ def _split(url):
 
 def _strip_mirror(url):
     """去掉内置镜像前缀"""
-    for prefix in MIRROR_PREFIXES:
+    for prefix in RF_MIRRORS:
         if url.startswith(prefix):
             return url[len(prefix):]
     return url
 
 
 def _is_manifest_url(url):
+    """本仓库的清单地址：api contents（?ref=main）或 raw 直链"""
     parts = _split(url)
-    return (parts is not None
-            and (parts.scheme or "").lower() == "https"
-            and (parts.hostname or "").lower() == RF_RAW_HOST
-            and parts.path == RF_MANIFEST_PATH)
+    if parts is None or (parts.scheme or "").lower() != "https":
+        return False
+    host = (parts.hostname or "").lower()
+    if host == RF_API_HOST:
+        return parts.path == RF_MANIFEST_API_PATH and parts.query == f"ref={RF_BRANCH}"
+    return host == RF_RAW_HOST and parts.path == RF_MANIFEST_PATH
 
 
 def _is_loopback_url(url):
@@ -108,8 +126,8 @@ def _final_allowed(final, requested, allow_loopback_http):
         return True
     if scheme != "https":
         return False
-    hosts = {RF_RAW_HOST, RF_ASSET_HOST}
-    hosts |= {(urllib.parse.urlsplit(p).hostname or "").lower() for p in MIRROR_PREFIXES}
+    hosts = {RF_RAW_HOST, RF_ASSET_HOST, RF_API_HOST}
+    hosts |= {(urllib.parse.urlsplit(p).hostname or "").lower() for p in RF_MIRRORS}
     if _is_asset_url(_strip_mirror(requested)):
         hosts |= RF_ASSET_REDIRECT_HOSTS
     if allow_loopback_http:
@@ -160,30 +178,63 @@ def validate_manifest(m, relax_url_gate=False):
     return {"version": version, "exe": exe, "sha256": sha.lower(), "size": size, "url": url}
 
 
+def _channel_report(tried, head):
+    """全部通道都没成时逐条列出：只报最后一条会把「代理回了张网页」说成
+    「缺少 MZ 魔数」，看着像杀毒软件吃掉了文件，人才会走错方向。"""
+    lines = [head]
+    for i, (url, message) in enumerate(tried, 1):
+        host = (urllib.parse.urlsplit(url).hostname or url) if "://" in url else url
+        lines.append(f"{i}. {host}：{message}")
+    return "\n".join(lines)
+
+
+def _is_tls_error(text):
+    """证书类失败：换通道能绕开，要单独说清楚，别混进「重试一下」"""
+    low = str(text).lower()
+    return "certificate" in low and ("ssl" in low or "verify" in low)
+
+
+def _parse_manifest(body, is_api):
+    data = json.loads(body.decode("utf-8-sig"))
+    if is_api:
+        # contents 接口：{"content": "<base64>", ...}；字段本身不是清单
+        if not (isinstance(data, dict) and data.get("content")):
+            raise RFFetchError("manifest", "api 返回里没有 content 字段")
+        data = json.loads(base64.b64decode(data["content"]))
+    return validate_manifest(data)
+
+
 def fetch_manifest(timeout=RF_TIMEOUT, allow_loopback_http=False, manifest_url=None):
-    """直连失败时依次试内置镜像"""
-    base = manifest_url or RF_MANIFEST_URL
-    urls = [base] if manifest_url else [base] + [p + base for p in MIRROR_PREFIXES]
-    last = "取不到清单"
+    """api → raw → 代理拼 raw，先到先用；显式 manifest_url 时只打该地址"""
+    urls = [manifest_url] if manifest_url else (
+        list(RF_MANIFEST_URLS) + [p + RF_MANIFEST_URL for p in RF_MIRRORS])
+    tried = []
     for url in urls:
+        is_api = url.startswith(RF_MANIFEST_API_URL.split("?")[0])
+        cap = RF_MANIFEST_MAX * (2 if is_api else 1)
         try:
             resp = _open(url, timeout, allow_loopback_http)
             with resp:
-                body = resp.read(256 * 1024 + 1)
-            if len(body) > 256 * 1024:
+                body = resp.read(cap + 1)
+            if len(body) > cap:
                 raise RFFetchError("manifest", "清单异常大，已拒绝")
-            data = json.loads(body.decode("utf-8-sig"))
-            return validate_manifest(data)
+            return _parse_manifest(body, is_api)
         except RFFetchError as e:
-            last = e.message
+            tried.append((url, e.message))
         except Exception as e:  # noqa: BLE001  JSON 解析失败、编码异常等
-            last = f"清单解析失败：{e}"
-    raise RFFetchError("network", last)
+            tried.append((url, f"清单解析失败：{e}"))
+    messages = [msg for _, msg in tried]
+    tls = [msg for msg in messages if _is_tls_error(msg)]
+    if tls:
+        raise RFFetchError("network", tls[0])
+    if len(tried) == 1:
+        raise RFFetchError("network", tried[0][1])
+    raise RFFetchError("network", _channel_report(tried, f"已试 {len(tried)} 条通道，都没取到清单："))
 
 
 # ---------------- 下载 ----------------
 
-def download(manifest, dest_dir, on_progress=None, timeout=RF_TIMEOUT, allow_loopback_http=False,
+def download(manifest, dest_dir, on_progress=None, timeout=RF_DOWNLOAD_TIMEOUT, allow_loopback_http=False,
              relax_url_gate=False):
     """先写 .part，核大小 / SHA-256 / MZ 后原子改名；on_progress(已收, 总长)"""
     man = validate_manifest(manifest, relax_url_gate)
@@ -192,27 +243,32 @@ def download(manifest, dest_dir, on_progress=None, timeout=RF_TIMEOUT, allow_loo
     final = os.path.join(dest_dir, man["exe"])
     part = final + ".part"
     inner = _strip_mirror(man["url"])
-    urls = [man["url"]] + ([p + inner for p in MIRROR_PREFIXES] if _is_asset_url(inner) else [])
-    last = RFFetchError("network", "下载失败")
+    urls = [man["url"]] + ([p + inner for p in RF_MIRRORS] if _is_asset_url(inner) else [])
+    tried = []
     for url in urls:
         try:
             _download_to(url, part, man, on_progress, timeout, allow_loopback_http)
-            break
         except RFFetchError as e:
-            last = e
+            tried.append((url, e))
             _silent_remove(part)
             continue
-    else:
-        raise last
-    try:
-        os.replace(part, final)
-    except OSError as e:
-        _silent_remove(part)
-        if getattr(e, "winerror", None) in (5, 32, 33):
-            raise RFFetchError("save", f"文件被占用，写不进去：{final}\n"
-                                       "可能 Re-Filing 正在运行，请先关掉它再重试。") from e
-        raise RFFetchError("save", f"保存失败（{final}）：{e}") from e
-    return final
+        try:
+            os.replace(part, final)
+        except OSError as e:
+            _silent_remove(part)
+            if getattr(e, "winerror", None) in (5, 32, 33):
+                raise RFFetchError("save", f"文件被占用，写不进去：{final}\n"
+                                           "可能 Re-Filing 正在运行，请先关掉它再重试。") from e
+            raise RFFetchError("save", f"保存失败（{final}）：{e}") from e
+        return final
+    tls = [err.message for _, err in tried if _is_tls_error(err.message)]
+    if tls:
+        raise RFFetchError("network", tls[0])
+    if len(tried) == 1:
+        raise tried[0][1]
+    raise RFFetchError("network",
+                       _channel_report([(url, err.message) for url, err in tried],
+                                       f"已试 {len(tried)} 条通道，都没下到 exe："))
 
 
 def _download_to(url, part, man, on_progress, timeout, allow_loopback_http):

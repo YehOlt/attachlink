@@ -40,106 +40,6 @@ _LOG_GUARD_BEFORE = _log_state()
 _cleanup_calls = []
 sa._uninstall_cleanup_tmp = lambda: _cleanup_calls.append(1)
 
-# 全局打桩 Re-Filing 钩子：既有用例不碰真实的 %LOCALAPPDATA% 与开始菜单；专用用例里再自行打桩 / 还原。
-# 2026-12-09 oracle D3-04：打桩不能只是「把 sa.install_refiling 换成静默 lambda」——那样守卫根本没接线
-# （本文件 2026-12-09 之前就是这样：_guarded_* 只有定义和末尾自检，从未挂到 sa 上），一旦有人把真函数换回来，
-# 守卫等于不存在。1.7 线已经因此真删过开发机上的 Re-Filing 目录。
-# 现在的结构（三种情形）：
-#   1) 包装即唯一入口：sa.install_refiling / sa.uninstall_refiling 指向下面的 _guarded_*；
-#   2) 包装内部调 _rf_impl 里的实现：默认是静默桩（不碰磁盘，所以无需拦）；要真跑时换成 _real_*（守卫版真函数）
-#      或测试自造的记录器；
-#   3) 只要走到真实现（_real_* 或任何非桩实现），包装先按「解析出的真实路径」拦：目标是开发机真实位置就记一笔
-#      并 raise，整套判 FAIL，打在临时目录的调用照常执行。
-# 残留口子：个别用例直接改 sa.install_refiling 为自造 lambda 时绕开包装——那些用例都打到临时目录，且
-# saved_rf_wiring 还原回来的是守卫包装（文件末尾有接线断言盯着）。
-def _stub_install_refiling(outq, payload=None, target_dir=None, programs_dir=None, shortcut_creator=None):
-    return {"ok": False, "version": "", "exe": "", "dir": "", "lines": []}
-
-
-def _stub_uninstall_refiling(outq, target_dir=None, programs_dir=None):
-    return []
-
-
-_rf_raw_install_refiling, _rf_raw_uninstall_refiling = sa.install_refiling, sa.uninstall_refiling
-_rf_impl = {"install": _stub_install_refiling, "uninstall": _stub_uninstall_refiling}
-
-# 2026-12-09 守卫（对齐 1.7 线同款，oracle D 批）：整套测试任何时候都不得动开发机上真实的 Re-Filing 目录与开始菜单快捷方式。
-# 现状是 Re-Filing 两个入口在文件开头就换成了桩，正常不会真写；但文件后半段有「换回真函数」的用例，
-# 一旦有人再换回真函数后跑 install_all / uninstall 而不在沙箱里，就会把 Re-Filing 真装进 %LOCALAPPDATA% 或真删掉。
-# 这里按「解析出来的真实路径」拦截：目标就是真实位置就记一笔并抛错，整套结束时判 FAIL；打到临时目录的调用照常走真函数。
-_REAL_RF_DIR = os.path.normcase(os.path.abspath(sa.refiling_target_dir()))
-_REAL_RF_LNK = os.path.normcase(os.path.abspath(os.path.join(sa.refiling_programs_dir(), sa.REFILING_SHORTCUT_NAME)))
-_rf_guard_hits = []
-
-
-def _rf_guard_hit(what, path):
-    _rf_guard_hits.append(path)
-    raise AssertionError("测试试图动开发机上真实的 Re-Filing（%s：%s）；这个用例必须打到临时目录" % (what, path))
-
-
-def _rf_guard_paths(target_dir, programs_dir, suffix=""):
-    """守卫核心：解析出的目标目录 / 快捷方式落在开发机真实位置就在写入之前记一笔并抛错"""
-    tdir = sa.refiling_target_dir() if target_dir is None else target_dir
-    pdir = sa.refiling_programs_dir() if programs_dir is None else programs_dir
-    lnk = os.path.join(pdir, sa.REFILING_SHORTCUT_NAME)
-    if os.path.normcase(os.path.abspath(tdir)) == _REAL_RF_DIR:
-        _rf_guard_hit("目标目录" + suffix, tdir)
-    if os.path.normcase(os.path.abspath(lnk)) == _REAL_RF_LNK:
-        _rf_guard_hit("开始菜单快捷方式" + suffix, lnk)
-    return tdir, pdir, lnk
-
-
-def _rf_real_state():
-    """开发机上真实 Re-Filing 目录 / 快捷方式的现状（存在与否、exe 的大小与 SHA-256、mtime）——自检前后核对用"""
-    import hashlib
-    exes = {}
-    try:
-        for n in os.listdir(_REAL_RF_DIR):
-            if n.lower().startswith("re-filing") and n.lower().endswith(".exe"):
-                fp = os.path.join(_REAL_RF_DIR, n)
-                st = os.stat(fp)
-                with open(fp, "rb") as fh:
-                    exes[n] = (st.st_size, hashlib.sha256(fh.read()).hexdigest(), st.st_mtime)
-    except OSError:
-        pass
-    return (os.path.isdir(_REAL_RF_DIR), os.path.lexists(_REAL_RF_LNK), exes)
-
-
-def _real_install_refiling(outq, payload=None, target_dir=None, programs_dir=None, shortcut_creator=None):
-    """守卫版真 install_refiling：先拦真实位置，再调原始函数（本文件里直接调它跑真逻辑的用例都打临时目录）"""
-    _rf_guard_paths(target_dir, programs_dir)
-    return _rf_raw_install_refiling(outq, payload, target_dir, programs_dir, shortcut_creator)
-
-
-def _real_uninstall_refiling(outq, target_dir=None, programs_dir=None):
-    """守卫版真 uninstall_refiling：同 _real_install_refiling"""
-    _rf_guard_paths(target_dir, programs_dir, "（卸载）")
-    return _rf_raw_uninstall_refiling(outq, target_dir, programs_dir)
-
-
-def _guarded_install_refiling(outq, payload=None, target_dir=None, programs_dir=None, shortcut_creator=None):
-    impl = _rf_impl["install"]
-    if impl is not _stub_install_refiling:
-        _rf_guard_paths(target_dir, programs_dir)      # 静默桩不碰磁盘；实现一换成真函数就先拦
-    return impl(outq, payload, target_dir, programs_dir, shortcut_creator)
-
-
-def _guarded_uninstall_refiling(outq, target_dir=None, programs_dir=None):
-    impl = _rf_impl["uninstall"]
-    if impl is not _stub_uninstall_refiling:
-        _rf_guard_paths(target_dir, programs_dir, "（卸载）")
-    return impl(outq, target_dir, programs_dir)
-
-
-# 真正的接线（oracle D3-04 的核心）：sa 上的两个名字就是守卫包装，而不是「裸桩」或「裸真函数」
-_guarded_install_refiling._attachlink_rf_guard = "install_refiling"
-_guarded_uninstall_refiling._attachlink_rf_guard = "uninstall_refiling"
-sa.install_refiling = _guarded_install_refiling
-sa.uninstall_refiling = _guarded_uninstall_refiling
-# 真实 Re-Filing 目录与快捷方式的开跑前快照（oracle D4-N4）：要在任何用例之前取，
-# 末尾再比对——否则只覆盖末尾四次故意拦截，前面的用例有没有碰到真实位置就证明不了。
-_rf_state_before = _rf_real_state()
-
 # 全局打桩「安装器副本」两步（2.0 第八轮）：既有用例不碰真实的 %LOCALAPPDATA%\Programs\AttachLink。
 # 文件末尾的专用用例把这两个名字换回真函数（显式传 target_path 打到临时目录），或换成自己的记录器。
 _real_install_copy, _real_uninstall_copy = sa.install_installer_copy, sa.uninstall_installer_copy
@@ -297,15 +197,8 @@ with tempfile.TemporaryDirectory() as d:
             with contextlib.redirect_stdout(io.StringIO()):
                 check(sa.selfcheck() == 3, "selfcheck：缺第 11 个文件 scripts\\healthcheck.ps1 → 3")
             open(os.path.join(d, "payload", "scripts", "healthcheck.ps1"), "w").close()
-            # Re-Filing 工具现在是自检的必需载荷（按前缀核对）：缺它 → 3 并报出 refiling\Re-Filing*.exe
-            with contextlib.redirect_stdout(io.StringIO()) as buf_norf:
-                check(sa.selfcheck() == 3, "selfcheck：11 个载荷齐全但缺 refiling\\Re-Filing*.exe → 3")
-            check("Re-Filing*.exe" in buf_norf.getvalue(), "selfcheck：缺 Re-Filing 时缺失清单报出 refiling\\Re-Filing*.exe")
-            _rfp = os.path.join(d, "payload", "refiling", "Re-Filing_v0.1.0.exe")
-            os.makedirs(os.path.dirname(_rfp), exist_ok=True)
-            open(_rfp, "w").close()
             with contextlib.redirect_stdout(io.StringIO()):
-                check(sa.selfcheck() == 0, "selfcheck：11 个载荷 + Re-Filing 工具齐全且版本可读 → 0")
+                check(sa.selfcheck() == 0, "selfcheck：11 个载荷齐全且版本可读 → 0")
             os.remove(os.path.join(d, "payload", "dist", "AttachLink.WatchdogLauncher.exe"))
             buf_miss = io.StringIO()
             with contextlib.redirect_stdout(buf_miss):
@@ -1209,9 +1102,6 @@ with tempfile.TemporaryDirectory() as d:
             os.makedirs(os.path.dirname(path), exist_ok=True)
             with open(path, "w", encoding="utf-8") as fh:
                 fh.write("9.9.9" if n == "VERSION.txt" else "x")
-        _rfp = os.path.join(tp, "refiling", "Re-Filing_v0.1.0.exe")   # 自检对正式包 / 测试包都要求 Re-Filing 工具
-        os.makedirs(os.path.dirname(_rfp), exist_ok=True)
-        open(_rfp, "w").close()
         with contextlib.redirect_stdout(io.StringIO()) as buf_on:
             rc_on = sa.selfcheck()
         check(rc_on == 0 and "测试包" in buf_on.getvalue() and "testkit\\AttachLinkTestRecorder.ps1" in buf_on.getvalue(),
@@ -1340,164 +1230,7 @@ check(r.kind == sa.OK and r.code == 0 and "■ 测试记录" not in r.body and a
 
 check(len(_cleanup_calls) >= 1, "卸载成功的用例走到了收尾清理（文件开头已全局打桩：不碰真实 %TEMP% 的看门狗日志与更新临时目录）")
 
-# ---------------- Re-Filing 第三方工具：安装 / 失败 / 接线 / 卸载 / 自检（全部打到临时目录，不碰真实 %LOCALAPPDATA% 与开始菜单） ----------------
-
-def _make_refiling_payload(root, names=("Re-Filing_v0.1.0.exe", "Re-Filing_v0.1.10.exe")):
-    """造 payload refiling\\ 下的迷你 Re-Filing exe（空文件即可，逻辑只看文件名与复制）"""
-    for n in names:
-        p = os.path.join(root, "refiling", n)
-        os.makedirs(os.path.dirname(p), exist_ok=True)
-        with open(p, "w", encoding="utf-8") as fh:
-            fh.write("x")
-
-def _fake_shortcut(calls):
-    def create(lnk, target, workdir):
-        calls.append((lnk, target, workdir))
-        os.makedirs(os.path.dirname(lnk), exist_ok=True)
-        open(lnk, "w").close()
-        return True
-    return create
-
-# (a) 安装：复制全部 payload exe 到目标目录、按版本号挑最新做快捷方式目标、成功文案带版本与目录
-with tempfile.TemporaryDirectory() as d:
-    payload = os.path.join(d, "payload")
-    _make_refiling_payload(payload)
-    tdir = os.path.join(d, "AppData", "Local", "Programs", "AttachLink", "Re-Filing")
-    progs = os.path.join(d, "StartMenu", "Programs")
-    sc_calls = []
-    q = Q()
-    res = _real_install_refiling(q, payload=payload, target_dir=tdir, programs_dir=progs,
-                                 shortcut_creator=_fake_shortcut(sc_calls))
-    check(res["ok"] is True and res["version"] == "0.1.10", "install_refiling：ok=True 且版本取最新的 0.1.10")
-    check(os.path.isfile(os.path.join(tdir, "Re-Filing_v0.1.0.exe")) and os.path.isfile(os.path.join(tdir, "Re-Filing_v0.1.10.exe")),
-          "install_refiling：payload 里的两个 exe 都复制到目标目录")
-    check(res["exe"] == os.path.join(tdir, "Re-Filing_v0.1.10.exe"), "install_refiling：exe = 最新版本（0.1.10）的完整路径")
-    check(any(ln.startswith("Re-Filing：已安装 v0.1.10（" + tdir + "）") for ln in res["lines"]),
-          "install_refiling：成功文案「Re-Filing：已安装 v0.1.10（目录）」")
-    check(bool(sc_calls) and sc_calls[0][1] == res["exe"] and os.path.basename(sc_calls[0][0]) == "AttachLink 归档（Re-Filing）.lnk"
-          and sc_calls[0][2] == tdir,
-          "install_refiling：快捷方式名 / 目标 / 工作目录正确")
-    check(all(ln in [str(x).rstrip("\n") for x in q.lines] for ln in res["lines"]), "install_refiling：lines 与推送进日志的行一致")
-    # 快捷方式失败 → 只多一条警告行，ok 仍为 True
-    q2 = Q()
-    res2 = _real_install_refiling(q2, payload=payload, target_dir=tdir, programs_dir=progs, shortcut_creator=lambda *a: False)
-    check(res2["ok"] is True and any("快捷方式未能创建" in ln for ln in res2["lines"]),
-          "install_refiling：快捷方式失败 → 警告行，不影响 ok")
-    # 安装包里没有 Re-Filing 工具 → ok=False + 固定前缀的失败行
-    res3 = _real_install_refiling(Q(), payload=os.path.join(d, "plain"), target_dir=tdir, programs_dir=progs,
-                                  shortcut_creator=_fake_shortcut([]))
-    check(res3["ok"] is False and res3["lines"] and res3["lines"][0].startswith("■ Re-Filing 未能安装：")
-          and res3["lines"][0].endswith("（不影响加载项本身）"),
-          "install_refiling：payload 无工具 → ok=False + 「■ Re-Filing 未能安装：…（不影响加载项本身）」")
-
-# (b) 复制失败：目标目录被同名文件挡住（makedirs 失败）→ ok=False + 固定前缀失败行，不抛异常
-with tempfile.TemporaryDirectory() as d:
-    payload = os.path.join(d, "payload")
-    _make_refiling_payload(payload)
-    blocker = os.path.join(d, "blocker")
-    open(blocker, "w").close()   # blocker 是文件 → 其下建 Re-Filing 目录必然失败
-    tdir = os.path.join(blocker, "Re-Filing")
-    res = _real_install_refiling(Q(), payload=payload, target_dir=tdir, programs_dir=os.path.join(d, "sm"),
-                                 shortcut_creator=_fake_shortcut([]))
-    check(res["ok"] is False and any(ln.startswith("■ Re-Filing 未能安装：") for ln in res["lines"]),
-          "install_refiling：目标目录不可用 → ok=False + 「■ Re-Filing 未能安装：」行（不抛异常）")
-
-# (c) install_all 接线：standard_install 成功后、deploy_elevated 之前运行；失败 / 出错都不改退出码
-def _fake_std_ok(outq, label=""):
-    return sa.ActionResult(sa.OK, 0, "加载项已启用", "…")
-def _fake_elev_ok(outq, label=""):
-    return sa.ActionResult(sa.OK, 0, "鼎信诺环境已部署", "…")
-def _fake_hc_ok(outq, heartbeat_wait_s=0):
-    return sa.ActionResult(sa.OK, 0, "健康检查：全部正常", "…")
-
-saved_rf_wiring = (sa.standard_install, sa.deploy_elevated, sa.install_refiling, sa.health_check, sa.uninstall_refiling)
-order = []
-def _rf_ok(outq):
-    order.append("refiling")
-    return {"ok": True, "version": "0.1.10", "exe": "X", "dir": "D", "lines": ["Re-Filing：已安装 v0.1.10（D）"]}
-try:
-    sa.standard_install = lambda outq, label="": order.append("std") or sa.ActionResult(sa.OK, 0, "加载项已启用", "…")
-    sa.deploy_elevated = lambda outq, label="": order.append("elev") or sa.ActionResult(sa.OK, 0, "鼎信诺环境已部署", "…")
-    sa.install_refiling = _rf_ok
-    sa.health_check = _fake_hc_ok
-    r, q = run(sa.install_all, [])
-    check(order == ["std", "refiling", "elev"], "install_all：Re-Filing 在 standard_install 之后、deploy_elevated 之前")
-    check(r.kind == sa.OK and r.code == 0 and "Re-Filing：已安装 v0.1.10（D）" in r.body,
-          "install_all：Re-Filing 成功行并入正文，结论与退出码不变")
-    # Re-Filing 失败 → 仍 OK / 0，失败说明并入正文
-    order.clear()
-    sa.install_refiling = lambda outq: {"ok": False, "version": "", "exe": "", "dir": "", "lines": ["■ Re-Filing 未能安装：测试失败（不影响加载项本身）"]}
-    r, _ = run(sa.install_all, [])
-    check(r.kind == sa.OK and r.code == 0 and "■ Re-Filing 未能安装：测试失败（不影响加载项本身）" in r.body,
-          "install_all：Re-Filing 失败 → 失败行并入正文，退出码仍 0")
-    # Re-Filing 自身抛异常 → 只记一行日志，流程继续走到 deploy_elevated，退出码不变
-    order.clear()
-    def rf_boom(outq): raise RuntimeError("rf boom")
-    sa.install_refiling = rf_boom
-    r, q = run(sa.install_all, [])
-    check(order == ["std", "elev"] and r.kind == sa.OK and r.code == 0
-          and any("[Re-Filing] 自身出错" in str(x) for x in q.lines),
-          "install_all：Re-Filing 自身出错 → 继续部署鼎信诺，退出码不变")
-    # 第一步失败 → 直接返回，不装 Re-Filing
-    order.clear()
-    sa.standard_install = lambda outq, label="": order.append("std") or sa.ActionResult(sa.FAIL, 2, "加载项安装失败", "…")
-    r, _ = run(sa.install_all, [])
-    check(r.kind == sa.FAIL and order == ["std"], "install_all：第一步失败 → 不运行 Re-Filing 安装")
-finally:
-    (sa.standard_install, sa.deploy_elevated, sa.install_refiling, sa.health_check, sa.uninstall_refiling) = saved_rf_wiring
-
-# (d) 卸载：删目录与快捷方式；目录不在预期父目录之下时拒绝并给警告行
-with tempfile.TemporaryDirectory() as d:
-    lafa = os.path.join(d, "AppData", "Local")
-    tdir = os.path.join(lafa, "Programs", "AttachLink", "Re-Filing")
-    os.makedirs(tdir)
-    open(os.path.join(tdir, "Re-Filing_v0.1.10.exe"), "w").close()
-    progs = os.path.join(d, "StartMenu", "Programs")
-    lnk = os.path.join(progs, sa.REFILING_SHORTCUT_NAME)
-    os.makedirs(progs)
-    open(lnk, "w").close()
-    saved_rf_paths = (sa._local_appdata, sa.refiling_target_dir, sa.refiling_programs_dir)
-    sa._local_appdata = lambda: lafa
-    sa.refiling_target_dir = lambda: tdir
-    sa.refiling_programs_dir = lambda: progs
-    try:
-        q = Q()
-        lines = _real_uninstall_refiling(q)
-        check(not os.path.exists(tdir) and not os.path.exists(lnk), "uninstall_refiling：目录与快捷方式都已删除")
-        check("Re-Filing：已移除（目录）" in lines and all(ln in [str(x).rstrip("\n") for x in q.lines] for ln in lines),
-              "uninstall_refiling：成功文案「Re-Filing：已移除（目录）」并推送进日志")
-        # 目录不在预期位置（LOCALAPPDATA 被改坏 / 手动搬动过）→ 拒绝删除，只给警告行
-        bogus = os.path.join(d, "elsewhere", "Re-Filing")
-        os.makedirs(bogus)
-        open(os.path.join(bogus, "Re-Filing_v0.1.10.exe"), "w").close()
-        sa.refiling_target_dir = lambda: bogus
-        q2 = Q()
-        lines2 = _real_uninstall_refiling(q2)
-        check(os.path.exists(bogus) and any(ln.startswith("■ Re-Filing：") and "未删除" in ln for ln in lines2),
-              "uninstall_refiling：目录不在预期位置 → 警告行，不删除")
-    finally:
-        (sa._local_appdata, sa.refiling_target_dir, sa.refiling_programs_dir) = saved_rf_paths
-
-# (d-2) uninstall 接线：卸载成功后调用 uninstall_refiling，说明并入正文；自身出错不影响结论
-rf_un_calls = []
-def _rf_un_note(outq):
-    rf_un_calls.append(1)
-    return ["Re-Filing：已移除（目录）"]
-saved_rf_un = sa.uninstall_refiling
-try:
-    sa.uninstall_refiling = _rf_un_note
-    r, _ = run(sa.uninstall, [("S", 0)])
-    check(r.kind == sa.OK and r.code == 0 and "Re-Filing：已移除（目录）" in r.body and rf_un_calls,
-          "uninstall：卸载成功后移除 Re-Filing，说明并入正文，结论不变")
-    def rf_un_boom(outq): raise RuntimeError("rf un boom")
-    sa.uninstall_refiling = rf_un_boom
-    r, q = run(sa.uninstall, [("S", 0)])
-    check(r.kind == sa.OK and r.code == 0 and any("[Re-Filing] 清理时出错" in str(x) for x in q.lines),
-          "uninstall：Re-Filing 清理自身出错 → 只记一行，卸载结论不受影响")
-finally:
-    sa.uninstall_refiling = saved_rf_un
-
-# ---------------- 2026-12-08 oracle T2 / T5 / S2：退出码 2 文案 / Re-Filing 结论带出 / 版本读不出 ----------------
+# ---------------- 2026-12-08 oracle T2 / S2：退出码 2 文案 / 版本读不出 ----------------
 
 # (T2) standard_install：退出码 2 = scripts\setup.ps1 -NonInteractive 检测到 Excel 在跑，这一步没有执行
 r, _ = run(sa.standard_install, [("S", 2)])
@@ -1507,21 +1240,6 @@ check(r.kind == sa.FAIL and r.code == 2 and r.title == "加载项安装未执行
 r, _ = run(sa.standard_install, [("S", 3)])
 check(r.kind == sa.FAIL and r.code == 3 and r.title == "加载项安装失败（退出码 3）",
       "standard_install：退出码 3 → 仍是笼统旧标题「加载项安装失败（退出码 3）」（对照）")
-
-# (T5) uninstall：Re-Filing 目录删不掉时结论标题要带出来（状态与退出码不变）
-_saved_rf_un_t5 = sa.uninstall_refiling
-try:
-    sa.uninstall_refiling = lambda outq: ["■ Re-Filing：目录未能完全删除（可能文件正被占用，不影响卸载结果）：模拟占用"]
-    r, _ = run(sa.uninstall, [("S", 0)])
-    check(r.kind == sa.OK and r.code == 0 and r.title == "卸载完成（Re-Filing 目录未能删除）"
-          and "目录未能完全删除" in r.body,
-          "uninstall：Re-Filing 目录未能删除 → 结论标题带出来，状态与退出码不变")
-    sa.uninstall_refiling = lambda outq: ["Re-Filing：已移除（目录）"]
-    r, _ = run(sa.uninstall, [("S", 0)])
-    check(r.kind == sa.OK and r.code == 0 and r.title == "卸载完成",
-          "uninstall：Re-Filing 移除成功 → 结论仍是「卸载完成」（对照）")
-finally:
-    sa.uninstall_refiling = _saved_rf_un_t5
 
 # (S2) check_update：当前版本号读不出 → FAIL / 21 如实报失败，不联网、不说「已是最新」
 _rec_fetch = _Recorder((MANIFEST_OK, ""))
@@ -1643,31 +1361,6 @@ _r, _q = _run_check_with_installed(_not_a_zip, manifest_version="1.4.5",
                                     extra={"notes_url": "https://example.com/notes"})
 check(all(any(ln.startswith(pfx) for ln in _r.body.splitlines()) for pfx in ("换线提示：", "发布说明：")),
       "check_update：读不出哪条线 + 清单更高 + 带发布说明 → 「换线提示：」与「发布说明：」各占一行共存")
-
-# (e) selfcheck：payload refiling\ 下至少要有一个 Re-Filing*.exe，缺了算安装包不完整
-with tempfile.TemporaryDirectory() as d:
-    p = os.path.join(d, "payload")
-    os.makedirs(p)
-    with open(os.path.join(p, "VERSION.txt"), "w", encoding="utf-8") as fh:
-        fh.write("9.9.9")
-    for n in ["dist\\AttachLink.xlam", "dist\\AttachLink.WatchdogLauncher.exe", "dist\\AttachLink.Watchdog.exe",
-              "scripts\\setup.ps1", "scripts\\watchdog.ps1", "scripts\\healthcheck.ps1",
-              "build\\install.ps1", "build\\install-elevated.ps1", "run-elevated.ps1", "elevated-capture.ps1"]:
-        path = os.path.join(p, n)
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        open(path, "w").close()
-    real_payload_dir = sa.payload_dir
-    sa.payload_dir = lambda: p
-    try:
-        with contextlib.redirect_stdout(io.StringIO()) as buf_e:
-            check(sa.selfcheck() == 3, "selfcheck：其余载荷齐全但缺 Re-Filing 工具 → 3")
-        check("refiling\\Re-Filing*.exe" in buf_e.getvalue(), "selfcheck：缺失清单报出 refiling\\Re-Filing*.exe")
-        _make_refiling_payload(p, names=("Re-Filing_v0.1.0.exe",))
-        with contextlib.redirect_stdout(io.StringIO()) as buf_f:
-            check(sa.selfcheck() == 0, "selfcheck：refiling\\ 下有一个 Re-Filing*.exe → 0")
-        check("Re-Filing_v0.1.0.exe" in buf_f.getvalue(), "selfcheck：OK 行列出实际的 Re-Filing 文件名")
-    finally:
-        sa.payload_dir = real_payload_dir
 
 # ---------------- 2.0 第八轮（2026-12-08）：安装器副本 + 功能区「检查更新」入口 ----------------
 # 约定：副本 = %LOCALAPPDATA%\Programs\AttachLink\AttachLinkSetup.exe；安装成功后放置 / 刷新，卸载时删除；
@@ -2318,7 +2011,6 @@ finally:
 # 真函数 + 假 _Probe + 临时目录：不读本机真实的注册表与计划任务，不碰真实的 %APPDATA% / %LOCALAPPDATA% / %ProgramFiles%。
 _RealProbe = sa._Probe                                  # 真探测类（假探测的文件方法还用它查临时目录里的真文件）
 _real_scan, _real_stop_rec = sa.scan_installed, sa.stop_testkit_recorder
-_real_install_refiling_m = _real_install_refiling        # 文件开头存下的真 install_refiling
 _OR = sa._PRE_OFFICE_ROOT
 _UX = _OR + r"\16.0\Excel"
 _TL = _UX + r"\Security\Trusted Locations"
@@ -2449,18 +2141,16 @@ def _paths(env):
         "uxlam": os.path.join(env["ro"], "Microsoft", "AddIns", "AttachLink.xlam"),
         "mdir": os.path.join(env["pw"], "AttachLink"),
         "copy": os.path.join(env["la"], "Programs", "AttachLink", "AttachLinkSetup.exe"),
-        "rdir": os.path.join(env["la"], "Programs", "AttachLink", "Re-Filing"),
     }
 
 
 def _write_old(env):
-    """临时机器上「装过旧版」：用户级加载项（旧内容）、机器级四个文件（旧内容）、安装器副本、Re-Filing 目录里一个旧版"""
+    """临时机器上「装过旧版」：用户级加载项（旧内容）、机器级四个文件（旧内容）、安装器副本"""
     p = _paths(env)
     _put(p["uxlam"], b"OLD-user")
     for n in sa.PRE_MACHINE_FILES + sa.PRE_MACHINE_FILES_DEFAULT:
         _put(os.path.join(p["mdir"], n), b"OLD-" + n.encode())
     _put(p["copy"], b"OLD-setup")
-    _put(os.path.join(p["rdir"], "Re-Filing_v0.1.0.exe"), b"OLD-rf")
 
 
 def _write_new(env, user=True, machine=True):
@@ -2492,14 +2182,14 @@ def _log_block(lines):
     return "".join(_one(ln) for ln in details + concl)
 
 
-# (m.1) 扫描：装过旧版（九项全有）→ 逐项查到，顺序固定，不读版本号
+# (m.1) 扫描：装过旧版（八项全有）→ 逐项查到，顺序固定，不读版本号
 with _fake_machine() as env:
     p = _paths(env)
     _write_old(env)
     probe = _FakeProbe(reg=_reg_all(), task=True, recorder=("running", env["tk"]))
     info = _real_scan(probe)
     check(list(info["found"]) == list(sa.PRE_ORDER) and info["notes"] == [] and info["recorder"] == ("running", env["tk"]),
-          f"扫描：装过旧版（九项全有）→ 九项都查到、顺序固定、没有「无法确认」（实际 {list(info['found'])}）")
+          f"扫描：装过旧版（八项全有）→ 八项都查到、顺序固定、没有「无法确认」（实际 {list(info['found'])}）")
     check(info["found"][sa.PRE_USER_REG] == ["加载项登记指向其它路径：D:\\old\\AttachLink.xlam",
                                              "加载项登记指向其它路径：E:\\x\\AttachLink.xlam（已禁用形态）",
                                              "加载项登记指向其它路径：F:\\old2\\AttachLink.xlam"],
@@ -2509,20 +2199,19 @@ with _fake_machine() as env:
           and info["found"][sa.PRE_USER_TRUST] == ["用户级受信任位置：" + _TRUST_U]
           and info["found"][sa.PRE_MACHINE_TRUST] == ["机器级受信任位置：" + _TRUST_M]
           and info["found"][sa.PRE_INSTALLER_COPY] == ["安装器副本：" + p["copy"]]
-          and info["found"][sa.PRE_REFILING] == ["Re-Filing 目录：" + p["rdir"] + "（Re-Filing_v0.1.0.exe）"]
           and info["found"][sa.PRE_USER_XLAM] == ["用户级加载项：" + p["uxlam"]]
           and info["found"][sa.PRE_TESTKIT] == ["测试记录器正在记录（" + env["tk"] + "）"],
-          "扫描：各项明细文案（用户级加载项 / 机器级目录列出文件 / 计划任务 / 两级受信任位置 / 安装器副本 / Re-Filing 目录 / 记录器）")
+          "扫描：各项明细文案（用户级加载项 / 机器级目录列出文件 / 计划任务 / 两级受信任位置 / 安装器副本 / 记录器）")
     q = Q()
     back = _real_pre_check(q, probe)
     lines = [str(x).strip() for x in q.lines]
     check(back == info and lines[0] == "安装检查：检测到已安装的 AttachLink（用户级加载项、指向其它路径的加载项登记、用户级受信任位置、"
-          "机器级部署目录、计划任务、机器级受信任位置、安装器副本、Re-Filing、正在记录的测试记录器）"
+          "机器级部署目录、计划任务、机器级受信任位置、安装器副本、正在记录的测试记录器）"
           "——不论版本，一律按旧版处理，先清除旧版留下的内容再安装。",
           f"安装前检查日志：开头一句汇总（列出查到的项 + 不论版本按旧版处理）（实际 {lines[0] if lines else None}）")
     check(lines[1] == "· 用户级加载项：" + p["uxlam"] and lines[2] == "· 加载项登记指向其它路径：D:\\old\\AttachLink.xlam"
-          and lines[-1] == "· 测试记录器正在记录（" + env["tk"] + "）" and len(lines) == 12,
-          f"安装前检查日志：其后逐项一行（九项共 11 行明细）（实际共 {len(lines)} 行）")
+          and lines[-1] == "· 测试记录器正在记录（" + env["tk"] + "）" and len(lines) == 11,
+          f"安装前检查日志：其后逐项一行（八项共 10 行明细）（实际共 {len(lines)} 行）")
     check("版本号" not in _txt(q).replace("不论版本", "").replace("检测到的旧版内容", ""),
           "安装前检查日志：不读版本号、不做版本比较（日志里没有版本号）")
 
@@ -2671,45 +2360,6 @@ with _fake_machine() as env:
         sa._recorder_status, sa._run_ps_file, sa.stop_testkit_recorder, sa.testkit_enabled = saved_m5
 
 
-# (m.6) Re-Filing：装之前删掉目录里别的版本的可执行文件
-def _rf_case(stale=("Re-Filing_v0.1.0.exe",), bundled=("Re-Filing_v0.2.0.exe",), remove_error=False, expected=True):
-    """在临时机器上装 Re-Filing：返回 (结果, 日志, 快捷方式目标, 目录里剩下的 exe)"""
-    with _fake_machine() as env:
-        p = _paths(env)
-        tdir = p["rdir"] if expected else os.path.join(env["la"], "Elsewhere", "Re-Filing")
-        for n in stale:
-            _put(os.path.join(tdir, n), b"OLD-rf")
-        _put(os.path.join(tdir, "说明.txt"), b"keep me")
-        _make_refiling_payload(env["pay"], names=bundled)
-        calls_sc = []
-        q = Q()
-        ctx = (mock.patch("os.remove", side_effect=PermissionError(13, "另一个程序正在使用此文件"))
-               if remove_error else contextlib.nullcontext())
-        with ctx:
-            res = _real_install_refiling_m(q, payload=env["pay"], target_dir=tdir, programs_dir=os.path.join(env["la"], "Menu"),
-                                           shortcut_creator=_fake_shortcut(calls_sc))
-        left = sorted(f for f in os.listdir(tdir) if f.lower().endswith(".exe"))
-        keep = os.path.isfile(os.path.join(tdir, "说明.txt"))
-        return res, _txt(q), (calls_sc[0][1] if calls_sc else None), left, keep
-
-
-res, log, target, left, keep = _rf_case()
-check(left == ["Re-Filing_v0.2.0.exe"] and keep and "Re-Filing：已清除旧版 Re-Filing_v0.1.0.exe" in log and res["ok"]
-      and res["bundled"] == ["Re-Filing_v0.2.0.exe"] and res["lines"][0].startswith("Re-Filing：已安装 v0.2.0")
-      and not any("正在使用、现在删不掉" in ln for ln in res["lines"]),
-      f"Re-Filing：装之前删掉目录里别的版本 → 装完只剩随包版本，日志记「已清除旧版」，其它文件不动（实际剩 {left}）")
-check(target is not None and target.endswith("Re-Filing_v0.2.0.exe"), f"Re-Filing：快捷方式指向随包版本（实际 {target}）")
-res, log, target, left, keep = _rf_case(stale=("Re-Filing_v0.1.0.exe", "Re-Filing_v9.9.9.exe"), remove_error=True)
-check(left == ["Re-Filing_v0.1.0.exe", "Re-Filing_v0.2.0.exe", "Re-Filing_v9.9.9.exe"] and res["ok"]
-      and res["lines"][0].startswith("Re-Filing：已安装 v0.2.0")
-      and sum(ln.startswith("■ Re-Filing：旧版 Re-Filing_v") and "正在使用、现在删不掉（不影响加载项本身" in ln for ln in res["lines"]) == 2,
-      f"Re-Filing：旧版正在使用删不掉 → 每个记一行「正在使用、现在删不掉」，安装照常完成（实际 {res['lines']}）")
-check(target is not None and target.endswith("Re-Filing_v0.2.0.exe"),
-      f"Re-Filing：删不掉的旧版版本号更大（v9.9.9）时，快捷方式仍指向随包版本（实际 {target}）")
-res, log, target, left, keep = _rf_case(expected=False)
-check(left == ["Re-Filing_v0.1.0.exe", "Re-Filing_v0.2.0.exe"] and "已清除旧版" not in log and res["ok"],
-      f"Re-Filing：目标目录不在预期位置（%LOCALAPPDATA%\\Programs\\AttachLink 之外）→ 不删任何东西（实际剩 {left}）")
-
 # (m.7) 装完核对
 with _fake_machine() as env:
     p = _paths(env)
@@ -2726,28 +2376,25 @@ with _fake_machine() as env:
               and v["lines"] == ["■ 安装检查：安装前查到的旧版内容已全部清除，现在都是本包的版本。"]
               and _txt(q) == "\n[安装检查] 安装前查到的旧版内容已全部清除，现在都是本包的版本。\n",
               f"装完核对：查到的每一项都是本包的版本 / 已清除 → 一行结论；日志里也只有这一行结论、没有问题明细（实际 {v} / {_txt(q)!r}）")
-        # 都还是旧的（并且受信任位置不对、计划任务没了）→ 6 项核心 + 1 项可选
+        # 都还是旧的（并且受信任位置不对、计划任务没了）→ 6 项核心
         _write_old(env)
-        _make_refiling_payload(env["pay"], names=("Re-Filing_v0.2.0.exe",))
         sa._Probe = _FakeProbe(reg=_reg_all(trust_u="D:\\evil\\", trust_m="E:\\evil\\"), task=False)
         q = Q()
         v2 = _real_post_verify(q, info, machine_deployed=True)
-        check(v2["core"] == 6 and v2["soft"] == 1
-              and v2["lines"][0] == "■ 安装检查：安装前查到的旧版内容还有 7 项没有清除或换成本包的版本（明细见日志里带 [安装检查] 的行）",
-              f"装完核对：都还是旧的 → 用户级加载项 / 他路径登记 / 用户级受信任位置 / 机器级目录 / 计划任务 / 机器级受信任位置 = 6 项核心；Re-Filing 旧版 = 1 项可选（实际 {v2['core']}/{v2['soft']}）")
+        check(v2["core"] == 6 and v2["soft"] == 0
+              and v2["lines"][0] == "■ 安装检查：安装前查到的旧版内容还有 6 项没有清除或换成本包的版本（明细见日志里带 [安装检查] 的行）",
+              f"装完核对：都还是旧的 → 用户级加载项 / 他路径登记 / 用户级受信任位置 / 机器级目录 / 计划任务 / 机器级受信任位置 = 6 项核心（实际 {v2['core']}/{v2['soft']}）")
         items = [ln for ln in v2["lines"] if ln.startswith("· ")]
-        check(len(items) == 7 and any("用户级加载项还不是本包的版本" in ln for ln in items) and any("仍有指向其它路径的加载项登记" in ln for ln in items)
+        check(len(items) == 6 and any("用户级加载项还不是本包的版本" in ln for ln in items) and any("仍有指向其它路径的加载项登记" in ln for ln in items)
               and any("用户级受信任位置不是预期的路径：D:\\evil\\" in ln for ln in items)
               and any("机器级部署目录里还不是本包的版本：AttachLink.Watchdog.exe、AttachLink.WatchdogLauncher.exe、AttachLink.xlam、watchdog.ps1" in ln for ln in items)
               and any("计划任务 AttachLink Watchdog 不在了" in ln for ln in items)
-              and any("机器级受信任位置不是预期的路径" in ln for ln in items)
-              and any("Re-Filing 目录里别的版本没能删除（正在使用）：Re-Filing_v0.1.0.exe" in ln for ln in items),
+              and any("机器级受信任位置不是预期的路径" in ln for ln in items),
               f"装完核对：正文里逐项列出（· 开头）（实际 {items}）")
-        check(_txt(q) == _log_block(v2["lines"]) and len(v2["lines"]) == 8,
-              f"装完核对日志：结论那一行 + 7 项明细同时写进日志，与正文里逐字相同、每行前缀「[安装检查] 」（实际 {len(v2['lines'])} 行）")
+        check(_txt(q) == _log_block(v2["lines"]) and len(v2["lines"]) == 7,
+              f"装完核对日志：结论那一行 + 6 项明细同时写进日志，与正文里逐字相同、每行前缀「[安装检查] 」（实际 {len(v2['lines'])} 行）")
         # 机器级没部署成（UAC 取消）：机器级各项不核对、不计问题
         _write_new(env, user=True, machine=False)
-        os.remove(os.path.join(p["rdir"], "Re-Filing_v0.1.0.exe"))
         sa._Probe = _FakeProbe(reg=_reg_fixed(env), task=True)
         q3 = Q()
         v3 = _real_post_verify(q3, info, machine_deployed=False)
@@ -2786,7 +2433,6 @@ with _fake_machine() as env:
               f"装完核对：计划任务查询自己出错 → 只说没能核对，不说计划任务没了；日志里同样这两行（实际 {v4b['lines']}）")
         # 既有旧版内容还在、又有没能核对的项：结论行点明共几项，明细（核心与可选）都逐条列出，正文与日志一致
         _write_old(env)
-        os.remove(os.path.join(p["rdir"], "Re-Filing_v0.1.0.exe"))
         _write_new(env, user=False, machine=True)
         sa._Probe = _FakeProbe(reg=_reg_fixed(env), task="查询出错（退出码 1）")
         q = Q()
@@ -2822,9 +2468,9 @@ with _fake_machine() as env:
 
 # (m.8) 接进一键安装：顺序、第一步失败不清理、检查自身出错不影响结论、UAC 取消时的说明、核心问题 → PARTIAL
 src_all = _inspect.getsource(sa.install_all)
-order = [src_all.index(k) for k in ("preinstall_check(outq)", "standard_install(outq,", "preinstall_cleanup(outq, pre)", "install_refiling(outq)",
+order = [src_all.index(k) for k in ("preinstall_check(outq)", "standard_install(outq,", "preinstall_cleanup(outq, pre)",
                                     "deploy_elevated(outq,", "postinstall_verify(outq,")]
-check(order == sorted(order), "一键安装源码：安装前检查在 [1/2] 之前；清理在用户级装好之后、Re-Filing 之前；装完核对在最后")
+check(order == sorted(order), "一键安装源码：安装前检查在 [1/2] 之前；清理在用户级装好之后；装完核对在最后")
 i_start, i_verify, i_refresh = src_all.index("testkit_start(outq)"), src_all.index("postinstall_verify(outq,"), src_all.index("testkit_resnapshot_log(")
 check(i_start < i_verify < i_refresh, "一键安装源码：先照常启动记录器 → 再装完核对 → 最后才刷新日志快照（记录器的启动不推迟）")
 saved_m8 = (sa.preinstall_check, sa.preinstall_cleanup, sa.postinstall_verify, sa.scan_installed, sa.health_check, sa.testkit_start,
@@ -3202,58 +2848,6 @@ finally:
 # 守卫（2026-12-08 oracle S3）：全套用例跑完，真实安装器日志必须与开跑前完全一致（大小与 mtime 都不变）
 check(_log_state() == _LOG_GUARD_BEFORE, "守卫：真实安装器日志全程未被改动（大小与 mtime 不变）")
 print(f"real log untouched: {_REAL_LOG_FILE_PATH()}")
-# 2026-12-09 守卫（对齐 1.7 线；oracle D3-04）：先证明「接线」本身，再证明「接到真函数后会拦」，
-# 最后核对开发机上真实的 Re-Filing 目录与快捷方式在这些自检前后没有任何改动。
-check(getattr(sa.install_refiling, "_attachlink_rf_guard", "") == "install_refiling"
-      and sa.install_refiling is _guarded_install_refiling,
-      "接线：sa.install_refiling 就是守卫包装（不是静默桩、也不是裸真函数）")
-check(getattr(sa.uninstall_refiling, "_attachlink_rf_guard", "") == "uninstall_refiling"
-      and sa.uninstall_refiling is _guarded_uninstall_refiling,
-      "接线：sa.uninstall_refiling 就是守卫包装")
-check(not _rf_guard_hits, "守卫：整套测试没有试图动开发机上真实的 Re-Filing 目录与快捷方式（%d 次）" % len(_rf_guard_hits))
-_hit_before = len(_rf_guard_hits)   # 开跑前的快照已在本文件前部（oracle D4-N4）
-_rf_impl["install"] = _real_install_refiling      # 模拟「有人把真函数接回来」
-try:
-    _guarded_install_refiling(None)               # 默认参数 = 开发机真实位置
-    _guard_raised = False
-except AssertionError:
-    _guard_raised = True
-finally:
-    _rf_impl["install"] = _stub_install_refiling
-check(_guard_raised and len(_rf_guard_hits) == _hit_before + 1,
-      "守卫本身生效：入口接到真函数、指向真实位置（不带沙箱参数）会被拦住并记一笔")
-_hit_before = len(_rf_guard_hits)
-_rf_impl["uninstall"] = _real_uninstall_refiling
-try:
-    _guarded_uninstall_refiling(None)
-    _guard_raised = False
-except AssertionError:
-    _guard_raised = True
-finally:
-    _rf_impl["uninstall"] = _stub_uninstall_refiling
-check(_guard_raised and len(_rf_guard_hits) == _hit_before + 1,
-      "守卫本身生效：卸载入口指向真实位置（不带沙箱参数）会被拦住并记一笔")
-_hit_before = len(_rf_guard_hits)
-try:
-    _real_install_refiling(None)                  # 直接调守卫版真函数（有的用例就这么用）
-    _guard_raised = False
-except AssertionError:
-    _guard_raised = True
-check(_guard_raised and len(_rf_guard_hits) == _hit_before + 1,
-      "守卫本身生效：直接调真 install_refiling 且不给沙箱参数，同样在写入之前被拦住")
-_hit_before = len(_rf_guard_hits)
-try:
-    _real_uninstall_refiling(None)
-    _guard_raised = False
-except AssertionError:
-    _guard_raised = True
-check(_guard_raised and len(_rf_guard_hits) == _hit_before + 1,
-      "守卫本身生效：直接调真 uninstall_refiling 且不给沙箱参数，同样被拦住")
-_rf_state_after = _rf_real_state()
-check(_rf_state_after == _rf_state_before,
-      "守卫：上面四次拦截自检没有改动真实的 Re-Filing 目录与快捷方式（目录=%s 快捷方式=%s 文件=%d）"
-      % (_rf_state_after[0], _rf_state_after[1], len(_rf_state_after[2])))
-del _rf_guard_hits[_hit_before:]      # 上面四次是故意触发的自检，不计入末尾守卫
 # 2026-12-09 oracle D2-05：机器级目录以标准变量 ProgramW6432 为准（原先的 ProgramW6432Node 不是系统变量）。
 # 只看取值那一行代码——docstring 里保留了 ProgramW6432Node 的历史说明，不能因此误报。
 _src_mdir = _inspect.getsource(sa._machine_dir)

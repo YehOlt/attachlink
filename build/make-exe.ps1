@@ -8,8 +8,7 @@
 #   测试包不要跑 make-manifest.ps1、不要发 Release。正式发布包不带这个开关，行为与之前一致。
 # =====================================================================
 param(
-    [switch]$TestKit,
-    [string]$ReFilingExe = ''   # 随包分发的第三方 Re-Filing 工具 exe；缺省自动取 vendor\Re-Filing\ → shake-hand\（含一层子目录 v1\、v2\…）下版本最新的 Re-Filing*.exe
+    [switch]$TestKit
 )
 $ErrorActionPreference = 'Stop'
 try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch {}
@@ -24,48 +23,13 @@ if ($basText -notmatch 'ATTACHLINK_VERSION\s+As\s+String\s*=\s*"([^"]+)"') { thr
 $ver = $Matches[1]
 Write-Host "版本：v$ver"
 
-# Re-Filing 第三方工具（每次构建必带，进 payload\refiling\；一键安装时复制到用户级目录并建开始菜单快捷方式）
-# 来源优先级：显式 -ReFilingExe > vendor\Re-Filing\ > shake-hand\；同目录多个时按文件名里的版本号组取最新（并列取修改时间新者）
-function Compare-RefilingNums([long[]]$a, [long[]]$b) {
-    $n = [Math]::Max($a.Count, $b.Count)
-    for ($i = 0; $i -lt $n; $i++) {
-        $x = if ($i -lt $a.Count) { $a[$i] } else { 0 }
-        $y = if ($i -lt $b.Count) { $b[$i] } else { 0 }
-        if ($x -ne $y) { return ($x - $y) }
-    }
-    return 0
-}
-if (-not $ReFilingExe) {
-    $rfCands = @()
-    # shake-hand\ 自 2026-12-02 起按版本分子目录（v1\、v2\…），所以向下多找一层；vendor\Re-Filing 仍是首选位置
-    foreach ($rfBase in @((Join-Path $root 'vendor\Re-Filing'), (Join-Path $root 'shake-hand'))) {
-        if (Test-Path -LiteralPath $rfBase) {
-            $rfCands += @(Get-ChildItem -LiteralPath $rfBase -Filter 'Re-Filing*.exe' -File -Recurse -Depth 1 -ErrorAction SilentlyContinue)
-        }
-    }
-    $best = $null; $bestNums = $null
-    foreach ($c in $rfCands) {
-        $nums = [long[]](@([regex]::Matches($c.Name, '\d+') | ForEach-Object { [long]$_.Value }))
-        if ($nums.Count -eq 0) { $nums = [long[]]@(0) }
-        if ($null -eq $best) { $best = $c; $bestNums = $nums; continue }
-        $cmp = Compare-RefilingNums $nums $bestNums
-        if ($cmp -gt 0 -or ($cmp -eq 0 -and $c.LastWriteTime -gt $best.LastWriteTime)) { $best = $c; $bestNums = $nums }
-    }
-    if ($best) { $ReFilingExe = $best.FullName }
-}
-if (-not ($ReFilingExe -and (Test-Path -LiteralPath $ReFilingExe))) {
-    throw ("未找到 Re-Filing 工具：请把 Re-Filing*.exe 放到 vendor\Re-Filing\ 或 shake-hand\（含其一层子目录，如 shake-hand\v2\）下（会自动取版本最新的），" +
-           "或用 -ReFilingExe <exe 路径> 显式指定")
-}
-Write-Host "Re-Filing 工具：$ReFilingExe"
-
 # 组装 payload（与 exe 内嵌布局一致）。清单：VERSION.txt + dist\AttachLink.xlam + dist\AttachLink.WatchdogLauncher.exe
 # + dist\AttachLink.Watchdog.exe（v1.7.0 起 .NET 看门狗）+ scripts\{setup,watchdog,healthcheck}.ps1
 # + build\{install,install-elevated}.ps1 + run-elevated.ps1 + elevated-capture.ps1
-# + refiling\Re-Filing*.exe（第三方工具，vendor\Re-Filing\ → shake-hand\ 自动取最新，或 -ReFilingExe 指定）
+# （第三方 Re-Filing 自 2026-12-14 起不随包：由安装器界面按需下载到用户自选目录）
 $stage = Join-Path $env:TEMP "AttachLink_exe_payload"
 if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
-New-Item -ItemType Directory -Force -Path "$stage\dist", "$stage\scripts", "$stage\build", "$stage\refiling" | Out-Null
+New-Item -ItemType Directory -Force -Path "$stage\dist", "$stage\scripts", "$stage\build" | Out-Null
 $distXlam = Join-Path $root 'dist\AttachLink.xlam'
 if (-not (Test-Path $distXlam)) { throw "未找到 $distXlam，请先运行 build.ps1" }
 Copy-Item $distXlam "$stage\dist\AttachLink.xlam" -Force
@@ -82,8 +46,6 @@ Copy-Item (Join-Path $root 'build\install.ps1')            "$stage\build\" -Forc
 Copy-Item (Join-Path $root 'build\install-elevated.ps1')   "$stage\build\" -Force
 Copy-Item (Join-Path $root 'packaging\run-elevated.ps1')      "$stage\" -Force
 Copy-Item (Join-Path $root 'packaging\elevated-capture.ps1') "$stage\" -Force
-$refilingName = Split-Path -Leaf $ReFilingExe
-Copy-Item -LiteralPath $ReFilingExe (Join-Path "$stage\refiling" $refilingName) -Force   # 保留原文件名（工具按名字里的版本号自我更新）
 [IO.File]::WriteAllText("$stage\VERSION.txt", $ver, [Text.UTF8Encoding]::new($false))
 # 测试包：记录工具（清单与 packaging\setup_actions.py 的 TESTKIT_FILES 前三项一致）
 $testkitData = @()
@@ -126,7 +88,6 @@ $addData = @(
     , @("$stage\build\install-elevated.ps1", "payload\build")
     , @("$stage\run-elevated.ps1", "payload")
     , @("$stage\elevated-capture.ps1", "payload")
-    , @("$stage\refiling\$refilingName", "payload\refiling")   # Re-Filing 第三方工具（setup_actions.py selfcheck 必需项）
 )
 $argList = @('-m', 'PyInstaller', '--noconfirm', '--clean', "--workpath", $work, "--distpath", $out,
     '--specpath', $specDir,

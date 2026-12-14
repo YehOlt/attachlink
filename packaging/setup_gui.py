@@ -11,11 +11,12 @@ import threading
 import tkinter as tk
 import urllib.parse
 import webbrowser
-from tkinter import messagebox, scrolledtext, ttk
+from tkinter import filedialog, messagebox, scrolledtext, ttk
 
 from setup_actions import (
     APP_TITLE,
     ENV_MANIFEST_URL,
+    FAIL,
     OK,
     PARTIAL,
     ActionResult,
@@ -39,6 +40,13 @@ from setup_actions import (
     standard_install,
     uninstall,
     _log_beside_dir,
+)
+from setup_refiling_fetch import (
+    RFFetchError,
+    default_dir as rf_default_dir,
+    download as rf_download,
+    fetch_manifest as rf_fetch_manifest,
+    record_path as rf_record_path,
 )
 
 # 界面用色令牌：绿色主按钮、状态三色（✓ ⚠ ✗）、灰阶说明文字、更新提示条的琥珀底色
@@ -101,6 +109,7 @@ class App:
         # 检查到的新版本信息与发布说明地址（结果对象尚未带回 notes_url，拿到之前链接不显示）
         self.update_info: dict | None = None
         self.update_notes_url: str | None = None
+        self.rf_manifest: dict | None = None   # 「下载 Re-Filing 最新版」取到的清单（选目录后第二阶段用）
         self.progress_anim = False   # 总大小未知时进度条的流动动画是否已开启
 
         self.root = tk.Tk()
@@ -190,6 +199,15 @@ class App:
             command=self.act_uninstall,
         )
         self.buttons["uninstall"].pack(side="left")
+        # Re-Filing 不随安装包分发（2026-12-14）：取官方清单、校验后下到用户自己选的文件夹，
+        # 此后由 Re-Filing 自己在那个文件夹里原地更新；安装器不安装、不建快捷方式、卸载也不管
+        self.buttons["rf_download"] = ttk.Button(
+            main_actions,
+            text="下载 Re-Filing 最新版",
+            style="Uninstall.TButton",
+            command=self.act_download_refiling,
+        )
+        self.buttons["rf_download"].pack(side="left", padx=(10, 0))
 
         self.logbox = scrolledtext.ScrolledText(
             self.root,
@@ -586,6 +604,80 @@ class App:
         self._start(lambda q: apply_update(q, action="--autostart-install"),
                     name="apply_update", status_text="正在更新…")
 
+    def act_download_refiling(self) -> None:
+        """下载 Re-Filing 最新版：先取清单报版本与大小，用户选定文件夹后再下载。
+        不安装、不建快捷方式；位置记进 refiling.json，下次对话框从那个文件夹开始"""
+        if self.worker and self.worker.is_alive():
+            return
+        self.rf_manifest = None
+
+        def fetch(outq):
+            try:
+                man = rf_fetch_manifest()
+            except RFFetchError as e:
+                return ActionResult(FAIL, 1, "没取到 Re-Filing 版本信息", e.message,
+                                    "检查网络后重试；也可以到 GitHub 的 Re-Filing Release 页手动下载。")
+            outq.put(f"Re-Filing 最新版 v{man['version']}（{self._fmt_size(man['size'])}，"
+                     f"{man['sha256'][:12]}…）\n")
+            self.rf_manifest = man
+            return ActionResult(OK, 0, f"Re-Filing 最新版 v{man['version']}", "")
+
+        self._start(fetch, name="rf_fetch", status_text="正在获取 Re-Filing 版本信息…")
+
+    def _download_refiling_to(self, man: dict, target: str) -> None:
+        """第二阶段：下载到用户选的文件夹（后台线程，进度行复用提示条进度）"""
+        def work(outq):
+            def on_progress(done, total):
+                pct = min(100, done * 100 // total) if total and total > 0 else 0
+                outq.put(f"{PROGRESS_PREFIX}{done}\t{total}\t{pct}%")
+
+            try:
+                path = rf_download(man, target, on_progress=on_progress)
+            except RFFetchError as e:
+                return ActionResult(FAIL, 1, "下载 Re-Filing 失败", e.message,
+                                    "可重试一次；仍失败就到 GitHub 的 v" + man["version"]
+                                    + " Release 页手动下载，放进同一个文件夹即可。")
+            recorded = rf_record_path(path, man["version"])
+            outq.put(f"已保存：{path}\n")
+            body = (f"Re-Filing v{man['version']} 已保存到：\n{path}\n\n"
+                    "以后它自己检查更新时，新版本会写进同一个文件夹，方便找到。\n"
+                    "不再需要时，把这个文件夹整个删掉就行，不会有残留。\n"
+                    "要归档就双击这个 Re-Filing.exe。")
+            if not recorded:
+                body += ("\n\n（位置没记上：安装器程序目录不可写。"
+                         "不影响使用，下次选目录时自己找一下那个文件夹即可。）")
+            return ActionResult(OK, 0, f"Re-Filing v{man['version']} 已下载", body)
+
+        self._start(work, name="rf_download", status_text="正在下载 Re-Filing…")
+
+    def _finish_rf_fetch(self, result: ActionResult) -> None:
+        man = self.rf_manifest
+        if result.kind != OK or not man:
+            self.status.configure(text="⚠ " + result.title, foreground=STATUS_WARN)
+            messagebox.showwarning(APP_TITLE, result.dialog_text(""), parent=self.root)
+            return
+        target = filedialog.askdirectory(
+            title=f"Re-Filing v{man['version']} 存到哪个文件夹（建议单独建一个）",
+            initialdir=rf_default_dir(),
+            mustexist=True,
+            parent=self.root,
+        )
+        if not target:
+            self.status.configure(text="已取消下载 Re-Filing", foreground=TEXT_MUTED)
+            return
+        self._banner_to_progress()
+        self.progress_label.configure(text=f"正在下载 Re-Filing v{man['version']}")
+        self._download_refiling_to(man, target)
+
+    def _finish_rf_download(self, result: ActionResult) -> None:
+        self._hide_banner()
+        if result.kind == OK:
+            self.status.configure(text="✓ " + result.title, foreground=STATUS_OK)
+            messagebox.showinfo(APP_TITLE, result.body, parent=self.root)
+            return
+        self.status.configure(text="✗ " + result.title, foreground=STATUS_FAIL)
+        messagebox.showerror(APP_TITLE, result.dialog_text(""), parent=self.root)
+
     def act_health_check(self) -> None:
         # name/status_text 必须关键字传参：_start 的第二个位置参数是动作名（供 _finish 分流），不是状态栏文案
         self._start(health_check, name="health_check", status_text="正在健康检查…（只读，约几秒）")
@@ -595,6 +687,10 @@ class App:
         self._set_buttons_state("normal")
         if action == "check_update":
             self._finish_check(result)
+        elif action == "rf_fetch":
+            self._finish_rf_fetch(result)
+        elif action == "rf_download":
+            self._finish_rf_download(result)
         elif action == "apply_update":
             self._finish_update(result)
         else:

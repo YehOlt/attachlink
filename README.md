@@ -1,7 +1,7 @@
 # AttachLink 2.0 —— 审计底稿附件链接加载项
 
 [![Pre-release AttachLink 2.0.0](https://img.shields.io/badge/AttachLink-2.0.0%20test-217346)](https://github.com/jasonisbrave/attachlink/tree/2.0)
-[![Pre-release Re-Filing 0.9.1](https://img.shields.io/badge/Re--Filing-0.9.1%20%E6%9C%AA%E9%9A%8F%20Release%20%E5%8F%91%E5%B8%83-8A5A00)](https://github.com/YehOlt/Re-Filing)
+[![Re-Filing](https://img.shields.io/badge/Re--Filing-%E7%8B%AC%E7%AB%8B%E6%9B%B4%E6%96%B0-8A5A00)](https://github.com/YehOlt/Re-Filing)
 [![License: MIT](https://img.shields.io/badge/License-MIT-217346)](https://github.com/jasonisbrave/attachlink/blob/2.0/LICENSE)
 ![Platform Windows + desktop Excel](https://img.shields.io/badge/Platform-Windows%20%2B%20%E6%A1%8C%E9%9D%A2%E7%89%88%20Excel-0078D6?logo=windows&logoColor=white)
 
@@ -37,7 +37,7 @@ AttachLink 是 Excel 加载项（`.xlam`，走「Excel 加载项」通道，**�
 | 组件 | 当前版本 | 职责 | 状态 |
 |:---|:---|:---|:---|
 | AttachLink | **2.0.0** | 编制端：在 Excel 中插入直指源文件 / 文件夹 / 底稿的超链接，重命名链接显示名，以及把另一份工作簿里单元格的内容引用到底稿（拾取时实时预览） | 2.0 线；只从 2.0 自己的更新通道获取新版本，不提示 1.x 的版本 |
-| Re-Filing | **0.9.1** | 归档端：扫描底稿里的链接，把指向的文件 / 文件夹复制进同级「附件」文件夹，改写为相对地址并留痕 | 0.9.1 由合作者于 2026-12-14 提供，未见对应的正式 Release；独立程序，自带更新检查 |
+| Re-Filing | **独立更新** | 归档端：扫描底稿里的链接，把指向的文件 / 文件夹复制进同级「附件」文件夹，改写为相对地址并留痕 | 合作者维护的独立程序，自带更新检查；**不随安装包分发**，由安装器界面按需下载到用户自选的文件夹，版本以它自己的更新检查为准（本文不写死） |
 
 环境边界：
 
@@ -51,7 +51,7 @@ AttachLink 是 Excel 加载项（`.xlam`，走「Excel 加载项」通道，**�
 
 - AttachLink 分两条产品线并行维护：**2.0 线**（本分支，版本号 2.y.z）和 **1.x 线**（版本号 1.y.z，对应 v1.7.2）。两条线功能不同，各有各的安装包和更新清单；安装器只认自己这条线的清单，不会提示另一条线的版本。检查到本线有更高版本、但本机装的是另一条线时，会明确提示「一键更新」属于换线。换产品线时不必一律先卸载，可以按旧版本选择直接「一键安装」或先卸载，详见下文[「两条产品线之间换线」](#两条产品线之间换线)。
 - Re-Filing 的升级交给它自己的更新检查，AttachLink 不代为升级。
-- 打包口径（维护者 2026-12-07 定）：一键安装器内置 Re-Filing；发布包里另外单独放一份 Re-Filing 的 exe，供只需要归档端的人直接取用。
+- 打包口径（2026-12-14 改）：安装包**不再内嵌** Re-Filing。安装器主界面点「下载 Re-Filing 最新版」，取 `YehOlt/Re-Filing` 的 `update.json`，核对大小与 SHA-256 后下到用户自己选的文件夹；位置记在 `%LOCALAPPDATA%\Programs\AttachLink\refiling.json`，下次对话框从那个文件夹开始。此后 Re-Filing 自己检查更新时，新版本会写进同一文件夹（旧 exe 不删）。
 - **发版硬规则（2026-12-08 定）**：
   1. **2.0 的 Release 永远不标「最新版」**（`gh release create` 必须带 `--latest=false`）。GitHub「最新版」留给 1.x 线：1.6 到 1.10.0 的老安装器是按「最新版」里的清单判断有没有新版本的，2.0 一旦被标成「最新版」，它们会把 2.0 当成新版本。
   2. **2.0 对外发布前，版本号必须先是 2.x**（`ATTACHLINK_VERSION` 的主版本号是 2；`build\make-manifest.ps1` 会拒绝给 1.y.z 的版本生成 2.0 线的清单）。
@@ -84,7 +84,7 @@ AttachLink 是 Excel 加载项（`.xlam`，走「Excel 加载项」通道，**�
 归档不在 AttachLink 里做（功能区没有「归档」按钮），也不由 AttachLink 启动 Re-Filing；需要归档时自己打开 Re-Filing。
 
 1. 先保存并关闭**实际归档目录**（如鼎信诺导出后的底稿目录）里正开着的底稿。
-2. 从开始菜单打开 Re-Filing，把该目录填进它的文件夹栏。
+2. 双击 Re-Filing（在安装器里点「下载 Re-Filing 最新版」时选定的文件夹里），把该目录填进它的文件夹栏。
 3. 在 Re-Filing 里点 **「扫描链接」**，核对清单后归集：链接指向的文件 / 文件夹被复制到同级 `附件\`，底稿里的链接改写为 `附件\<名称>` 相对地址；Re-Filing 在 `附件\_history\` 留下自己的操作记录。
 4. 归档完成后把**整个项目目录**（底稿 + 附件）移到另一位置试开链接。
 
@@ -95,7 +95,7 @@ AttachLink 是 Excel 加载项（`.xlam`，走「Excel 加载项」通道，**�
 
 ### 3. 怎么打开 Re-Filing
 
-从开始菜单的「AttachLink 归档（Re-Filing）」打开，或直接运行安装目录 `%LOCALAPPDATA%\Programs\AttachLink\Re-Filing\` 里的程序。AttachLink 不查找、也不启动它，两边互不依赖版本。
+双击下载时选定文件夹里的 `Re-Filing*.exe`（安装器下载完成的提示里有完整路径）。它不随包、也没有开始菜单快捷方式；AttachLink 不查找、也不启动它，两边互不依赖版本。
 
 不做版本门禁：1.9.2 预研过的 `--version` / `--job` 契约校验已随契约层一起移除。
 
@@ -152,12 +152,12 @@ AttachLink 是 Excel 加载项（`.xlam`，走「Excel 加载项」通道，**�
 |:---|:---|:---|
 | 建立链接 | AttachLink | 普通超链接，不复制、不登记 |
 | 改显示名 | AttachLink | 编制期确定业务名；Re-Filing 归档时可选「显示名称」作为归档名 |
-| 复制附件、改写相对地址 | Re-Filing | 独立程序，可脱离 AttachLink 从开始菜单打开 |
+| 复制附件、改写相对地址 | Re-Filing | 独立程序，可脱离 AttachLink 单独打开 |
 | 操作留痕 | Re-Filing | `附件\_history\auditlog.jsonl`、`RFsource_ledger.json` 由 Re-Filing 自己写入，AttachLink 不读不写 |
 
 两者之间没有共享的数据契约——1.9.x 预研过的 RFjob / auditlog 共写已整体撤除。衔接点只有两样：**普通超链接本身**和同级 **`附件\`** 目录约定。AttachLink 不启动 Re-Filing，也不传任何参数。
 
-权限提醒：在鼎信诺环境里 Excel 以管理员身份运行，而从开始菜单打开的 Re-Filing 是普通权限。按 Re-Filing 0.5.0 的源码推断（随包的 0.9.1 未复核），它面对管理员 Excel 时可能漏判哪些底稿正被占用，随后在改写时撞上文件锁——归档前先把底稿关闭即可避开。**这一点尚未在真实鼎信诺环境实测。**
+权限提醒：在鼎信诺环境里 Excel 以管理员身份运行，而从开始菜单打开的 Re-Filing 是普通权限。按它旧版源码推断（现在的版本未复核），它面对管理员 Excel 时可能漏判哪些底稿正被占用，随后在改写时撞上文件锁——归档前先把底稿关闭即可避开。**这一点尚未在真实鼎信诺环境实测。**
 
 ---
 ## 安装、升级与卸载
@@ -168,7 +168,7 @@ AttachLink 是 Excel 加载项（`.xlam`，走「Excel 加载项」通道，**�
 |:---|:---|
 | 普通 Excel 中编制 | 「一键安装」；不用鼎信诺或没有管理员权限时选「更多选项 → 仅安装加载项」 |
 | 在鼎信诺以管理员身份拉起的 Excel 中编制 | 必须「一键安装」，同时完成用户级加载项与机器级鼎信诺环境部署 |
-| 要做归档 | 确认安装结果中 Re-Filing 也已安装（随包 **0.9.1**）；仅装 xlam 时需自行取得并安装 Re-Filing，使用时从开始菜单打开 |
+| 要做归档 | 在安装器里点「下载 Re-Filing 最新版」选一个文件夹（不随包）；以后要归档就双击那个文件夹里的 exe |
 | 只接收归档件并点击普通链接 | 不装加载项也可点击 |
 
 ### 安装器（推荐）
@@ -177,14 +177,14 @@ AttachLink 是 Excel 加载项（`.xlam`，走「Excel 加载项」通道，**�
 
 1. 关闭 Excel（含鼎信诺）与 WPS 表格，避免旧加载项或文件占用。
 2. 运行 `AttachLinkSetup.exe`，点 **「一键安装」**；需要使用鼎信诺时，以**当前登录账户的管理员身份**通过 UAC。
-3. 「一键安装」先做一次只读的安装检查（本机装没装过 AttachLink、不论是哪个版本，查到的一律按旧版处理），再依次完成用户级加载项、Re-Filing 用户级安装、机器级看门狗部署，随后自动做一次只读健康检查，最后核对安装前查到的旧版内容是否都已清除或换成本包的版本（详见下文「升级与覆盖安装」）。
+3. 「一键安装」先做一次只读的安装检查（本机装没装过 AttachLink、不论是哪个版本，查到的一律按旧版处理），再依次完成用户级加载项、机器级看门狗部署，随后自动做一次只读健康检查，最后核对安装前查到的旧版内容是否都已清除或换成本包的版本（详见下文「升级与覆盖安装」）。
 4. 安装完成后彻底重启 Excel；顶部功能区应出现 **「AttachLink」** 选项卡（排在标签行末尾），再按需运行健康检查。
 
 注意：
 
 - 使用**另一个管理员账户**授权时，机器级任务不会属于当前登录用户；安装器会在改动前停止该部署。普通加载项与鼎信诺环境的安装结论要分开看。
-- Re-Filing 安装到 `%LOCALAPPDATA%\Programs\AttachLink\Re-Filing\`，并创建开始菜单「AttachLink 归档（Re-Filing）」。它不进提权的 Program Files。
-- **Re-Filing 安装失败在安装器中是非致命子步骤**，只会在结果里单列，可能不改变总体退出码。因此不能只凭「加载项安装成功」认定 RF 可用；应核对 Re-Filing 结果行与安装目录。
+- Re-Filing **不安装到任何固定目录**：点「下载 Re-Filing 最新版」下到你选的文件夹（建议单独建一个，如 `D://工具//Re-Filing`）。不再需要时把这个文件夹整个删掉即可，不会有残留；卸载 AttachLink 不会碰它——安装器只记着下载时的那一个文件路径。
+- **下载 Re-Filing 失败不影响加载项安装结论**，只在结果里单列。可以重试，或到发布页手动下载后放进同一个文件夹。
 - 安装器与 RF exe 当前未做 Authenticode 签名，Windows / 安全软件可能提示或拦截。只使用从发布页取得的文件；SmartScreen 提示本身不是安全验证。
 - 安装 / 卸载 / 更新进行中不要同时启动第二个安装器；当前没有跨进程单实例互斥。
 - 安装成功后（首次安装、覆盖安装、一键更新都一样），安装器把自己复制一份到 `%LOCALAPPDATA%\Programs\AttachLink\AttachLinkSetup.exe`，功能区 **「检查更新」** 用的就是这一份，不需要管理员权限。副本会刷新成最近一次安装所用的那个安装器，卸载时一并删除。用脚本或手动装 xlam 的机器没有这份副本，点「检查更新」会改为打开发布页。这个目录当前用户可写，信任级别和用户级加载项副本（`%APPDATA%\Microsoft\AddIns`）相同。
@@ -230,7 +230,7 @@ powershell -ExecutionPolicy Bypass -File build\install-elevated.ps1 -LegacyPower
 
 手动加载 xlam：把 `dist\AttachLink.xlam` 放到固定目录，在 Excel「文件 → 选项 → 加载项 → 管理：Excel 加载项 → 转到 → 浏览」中选择并勾选；如宏被禁用，把该固定目录加入「信任中心 → 受信任位置」。**手动装 xlam 不会自动安装 Re-Filing，也不会部署鼎信诺看门狗。**
 
-脚本分发至少需要：`dist\AttachLink.xlam`、`scripts\setup.ps1`、`scripts\healthcheck.ps1`、`build\install.ps1`、`build\install-elevated.ps1`，以及 `dist\AttachLink.Watchdog.exe`、`dist\AttachLink.WatchdogLauncher.exe`、`scripts\watchdog.ps1`。缺少产物时不要假定安装器能现场补齐。**脚本入口不安装 Re-Filing**；需要归档时，应使用安装器安装，或自行取得 Re-Filing 的可执行文件安装后从开始菜单打开（AttachLink 不依赖它的位置）。
+脚本分发至少需要：`dist\AttachLink.xlam`、`scripts\setup.ps1`、`scripts\healthcheck.ps1`、`build\install.ps1`、`build\install-elevated.ps1`，以及 `dist\AttachLink.Watchdog.exe`、`dist\AttachLink.WatchdogLauncher.exe`、`scripts\watchdog.ps1`。缺少产物时不要假定安装器能现场补齐。**脚本入口不下载 Re-Filing**；需要归档时，用安装器界面的「下载 Re-Filing 最新版」，或自行取得它的可执行文件（AttachLink 不依赖它的位置）。
 
 ### 升级与覆盖安装
 
@@ -255,15 +255,14 @@ powershell -ExecutionPolicy Bypass -File build\install-elevated.ps1 -LegacyPower
 
 「一键安装」不会先跑一遍卸载，而是直接覆盖安装，管理员授权只需要一次。为了让装完的效果等于全新安装，安装器在覆盖安装的前后各做一步，都不读版本号、也不比较版本：
 
-1. **安装前检查**（只读，逐项写进安装日志）：查用户级加载项、指向其它路径的加载项登记、用户级受信任位置、机器级部署目录、计划任务、机器级受信任位置、安装器副本、Re-Filing，以及有没有正在进行的测试记录。查到任何一项，日志就写「检测到已安装的 AttachLink（…）——不论版本，一律按旧版处理，先清除旧版留下的内容再安装」；一项都没查到则写「本机没有安装过 AttachLink，按全新安装处理」；有项目没能确认时如实写「没有查到已安装的 AttachLink（有 N 项无法确认）」。这一步自己出错只记一行日志，不影响安装。
-2. **覆盖安装，并清掉旧版残留**：同名的组件（用户级加载项、受信任位置、机器级部署目录里的文件、计划任务、安装器副本、开始菜单里的 Re-Filing）不论是哪个版本、哪条产品线留下的，都直接换成新的一份，指向其它路径的加载项登记一并清掉。另有两样是覆盖安装本身管不到的，由安装器顺手处理：
+1. **安装前检查**（只读，逐项写进安装日志）：查用户级加载项、指向其它路径的加载项登记、用户级受信任位置、机器级部署目录、计划任务、机器级受信任位置、安装器副本，以及有没有正在进行的测试记录。查到任何一项，日志就写「检测到已安装的 AttachLink（…）——不论版本，一律按旧版处理，先清除旧版留下的内容再安装」；一项都没查到则写「本机没有安装过 AttachLink，按全新安装处理」；有项目没能确认时如实写「没有查到已安装的 AttachLink（有 N 项无法确认）」。这一步自己出错只记一行日志，不影响安装。
+2. **覆盖安装，并清掉旧版残留**：同名的组件（用户级加载项、受信任位置、机器级部署目录里的文件、计划任务、安装器副本）不论是哪个版本、哪条产品线留下的，都直接换成新的一份，指向其它路径的加载项登记一并清掉。另有一项是覆盖安装本身管不到的，由安装器顺手处理：
    - 正在进行的测试记录（测试包带的「测试记录」工具）：先停止并打包成一个记录包，记录文件和测试文件夹都保留，不删除。
-   - Re-Filing 目录（`%LOCALAPPDATA%\Programs\AttachLink\Re-Filing\`）里不是本次随包那一份的 `Re-Filing_*.exe`：放入新的一份之前先删除；旧的那份正开着、暂时删不掉时，只在结果里说明一行，关掉 Re-Filing 后重新点「一键安装」即可清掉。
 
    机器级部署目录里自己放的可选配置 `watchdog.conf` 不在清理之列，照常保留；只有白名单里以 `-` 开头的无效项会被顺手清掉（见下文 `/uninstall-elevated` 的说明）。
 3. **装完核对**：安装前查到的每一项，现在都应是本包的版本或已清除，结论写进安装结果的正文，也写进安装日志（`%TEMP%\AttachLinkSetup.log`，每行以「[安装检查]」开头；测试包带到桌面文件夹的 `AttachLinkSetup-install.log` 里也有一份）：
    - 全部正常：「安装前查到的旧版内容已全部清除，现在都是本包的版本。」安装前没装过的机器写「本机原先没有安装过 AttachLink，已按全新安装完成。」
-   - 还有旧版内容：「安装前查到的旧版内容还有 N 项没有清除或换成本包的版本」。用户级加载项、加载项登记、受信任位置、机器级各项仍是旧版时，结论由「一键安装完成」改为「安装完成，但安装检查发现 N 项旧版内容仍在」（退出码不变）；Re-Filing 旧版被占用、测试记录、安装器副本这类只影响可选功能的项，只在正文里加说明行。明细在安装日志里。
+   - 还有旧版内容：「安装前查到的旧版内容还有 N 项没有清除或换成本包的版本」。用户级加载项、加载项登记、受信任位置、机器级各项仍是旧版时，结论由「一键安装完成」改为「安装完成，但安装检查发现 N 项旧版内容仍在」（退出码不变）；测试记录、安装器副本这类只影响可选功能的项，只在正文里加说明行。明细在安装日志里。
    - 安装前查到过机器级内容、而这次机器级没部署成（例如管理员授权被取消）：正文写「用户级的旧版内容已清除并换成本包的版本；机器级仍是原来装的版本」，并说明重新「一键安装」并允许授权后才换；如果是计划任务没登记成等原因，机器级的文件可能已经换了一部分，正文会如实写「机器级这次没有换完整，可能只换好了一部分」。
    - 有项目装完后没能核对（例如查计划任务时出错）：单独写「有 N 项装完后没能核对（不影响安装结果）」，不算作「旧版内容还在」。核对这一步自己出错同样只记一行日志，不影响安装结论。
 
@@ -373,7 +372,7 @@ powershell -ExecutionPolicy Bypass -File scripts\setup.ps1 -Uninstall
 | 普通 Excel 没有功能区选项卡「AttachLink」 | 跑健康检查；重点看 `user.file`、`user.open`、`user.trusted`、`user.disabled`。彻底退出 Excel 后重开，避免关窗口但进程未退出 |
 | 鼎信诺里没有功能区选项卡「AttachLink」 | 确认使用「一键安装」而非「仅安装加载项」；检查机器级任务、HKLM 信任、版本与心跳，并查看 `%TEMP%\AttachLinkWatchdog.log` |
 | 两级版本不一致 | 用新版本的安装器重新「一键安装」，不要只替换其中一级 |
-| 找不到 Re-Filing | 看开始菜单「AttachLink 归档（Re-Filing）」和 `%LOCALAPPDATA%\Programs\AttachLink\Re-Filing\`；都没有时重新一键安装（安装结果里单列 Re-Filing 一项）。AttachLink 不查找、也不启动 Re-Filing |
+| 找不到 Re-Filing | 在安装器里点「下载 Re-Filing 最新版」记下保存路径（也写在 `%LOCALAPPDATA%\Programs\AttachLink\refiling.json`）。它不随包、也没有开始菜单入口；AttachLink 不查找、也不启动它 |
 | 实时预览不跟着点格子变 | 只有拾取进行中才实时刷新：按钮应显示「结束拾取」；不是的话先点「拾取单元格」 |
 | Re-Filing 提示已在运行 | 它一次只允许一个实例；切换到已打开的 Re-Filing 窗口，把目录粘贴进文件夹栏，再点「扫描链接」 |
 | 归档后链接仍是绝对地址 | 确认已在 Re-Filing 里完成归集，且归档时底稿没有被 Excel 占用（归档完成前保持本目录下的底稿关闭） |
@@ -482,7 +481,7 @@ powershell -ExecutionPolicy Bypass -File scripts\setup.ps1 -Uninstall
 
 - [WORKLOG.md](WORKLOG.md)：逐批实现、根因、验证与未覆盖项；本轮为 `#77`。
 - [开发交接.md](开发交接.md)：技术实现与后续任务（主体是 1.x 时期的内容，尚未按 2.0 更新；「发布 SOP」里补了 2.0 线的差别）。
-- [Re-Filing 背景说明](shake-hand/v3/README.md)：可了解工具定位与界面背景；本地留存的配套源码为 `shake-hand\v4\Re-Filing(3).py`（0.5.0）与 `shake-hand\v5\Re-Filing(4).py`（0.5.2）、`Re-Filing(5).py`（0.6.0）；当前随包的是 v0.9.1 可执行文件（`shake-hand\v091\`，只有 exe）。
+- [Re-Filing 背景说明](shake-hand/v3/README.md)：可了解工具定位与界面背景；本地留存的配套源码为 `shake-hand\v4\Re-Filing(3).py`（0.5.0）与 `shake-hand\v5\Re-Filing(4).py`（0.5.2）、`Re-Filing(5).py`（0.6.0）；v0.9.1 的可执行文件留在 `shake-hand\v091\`（只有 exe），2.0 的构建已不再使用它。
 - `shake-hand\v3\` 下的「归档中介契约 v1」及 0.4.3 相关文档属于 1.9.x 契约路线的历史资料，1.9.3 已不再实现。
 
 ### 关键目录
@@ -518,7 +517,7 @@ powershell -ExecutionPolicy Bypass -File scripts\setup.ps1 -Uninstall
 ├── shake-hand/                        # 合作者交来的 Re-Filing 各版本（v1 … v7）
 │   ├── v4/Re-Filing(3).py             # Re-Filing 0.5.0 源码（合作者提供）
 │   ├── v6/Re-Filing_v0.7.1.exe        # 随 2.0.0-test 包的旧版
-│   └── v091/Re-Filing_v0.9.1.exe      # 当前随包的 Re-Filing；是否入库由 .gitignore 决定
+│   └── v091/Re-Filing_v0.9.1.exe      # 历史留存（构建不再随包）；是否入库由 .gitignore 决定
 ├── dist/                              # xlam 与看门狗构建产物
 └── README.md / WORKLOG.md / 开发交接.md
 ```
@@ -529,9 +528,8 @@ powershell -ExecutionPolicy Bypass -File scripts\setup.ps1 -Uninstall
 # AL 与看门狗产物
 powershell -ExecutionPolicy Bypass -File build\build.ps1
 
-# 明确指定本轮 RF，避免从历史目录误选其它版本；-TestKit 产出测试包（release\AttachLink-<版本>-test\）
-powershell -ExecutionPolicy Bypass -File build\make-exe.ps1 `
-  -ReFilingExe "shake-hand\v091\Re-Filing_v0.9.1.exe" -TestKit
+# -TestKit 产出测试包（release\AttachLink-<版本>-test\）；安装包不再内嵌 Re-Filing，构建也不需要它的 exe
+powershell -ExecutionPolicy Bypass -File build\make-exe.ps1 -TestKit
 
 # 回归（每套独立运行，末行 RESULT: PASS / FAIL）
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts\test-compile-probe.ps1
